@@ -3,6 +3,7 @@ from typing import Literal
 from ninja import Schema
 from pydantic import Field
 
+from apps.matches.schemas.events import CardReasonOptionOut
 from apps.matches.schemas.types import LineupPlayerRole, LineupStatus
 
 
@@ -75,6 +76,7 @@ class JudgeLineupsOut(Schema):
 
     match_id: int
     items: list[JudgeLineupOut]
+    card_reason_options: list[CardReasonOptionOut]
 
 
 class MatchLineupDecisionIn(Schema):

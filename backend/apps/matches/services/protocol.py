@@ -12,7 +12,13 @@ from apps.common.errors import (
     NotFoundError,
     ResourceLockedError,
 )
-from apps.matches.models import Match, MatchEvent
+from apps.matches.card_reasons import (
+    RED_REASONS,
+    SECOND_CAUTION_REASON,
+    YELLOW_REASONS,
+    is_reason_enabled,
+)
+from apps.matches.models import Match, MatchEvent, MatchLineup
 from apps.teams.models import EntryPlayer
 
 # Срок жизни аренды матча и поля строки Match, в которых она хранится.
@@ -215,16 +221,174 @@ def _validate_event(match: Match, event_data: dict[str, Any]) -> MatchEvent | No
     elif related_player_id is not None:
         raise DomainValidationError("related_entry_player_id is only valid for substitution")
 
+    validate_card_event(match, event_data)
+
     if event_type in (MatchEvent.Type.VOID, MatchEvent.Type.REVIEW_OK):
         if target_event_id is None:
             raise DomainValidationError("Revision events require target_event_id")
         target = MatchEvent.objects.filter(pk=target_event_id, match=match).first()
         if target is None or target.type in (MatchEvent.Type.VOID, MatchEvent.Type.REVIEW_OK):
             raise DomainValidationError("target_event_id must reference a base event in this match")
+        if target.derived_from_event_id is not None:
+            raise DomainValidationError(
+                "A generated dismissal can only be cancelled by correcting its caution"
+            )
         return target
     if target_event_id is not None:
         raise DomainValidationError("target_event_id is only valid for revision events")
     return None
+
+
+def _voided_event_ids(match: Match) -> set[UUID]:
+    """Возвращает базовые события append-only protocol, которые уже были помечены как аннулированные."""
+    return set(
+        MatchEvent.objects.filter(
+            match=match,
+            type=MatchEvent.Type.VOID,
+            target_event__isnull=False,
+        ).values_list("target_event_id", flat=True)
+    )
+
+
+def validate_card_event(
+    match: Match,
+    event_data: dict[str, Any],
+    *,
+    ignored_event_ids: set[UUID] | None = None,
+) -> None:
+    """Проверяет причину, связанную с карточкой, временной контекст и факт удаления."""
+    event_type = event_data["type"]
+    reason_code = event_data.get("reason_code")
+    reason_note = (event_data.get("reason_note") or "").strip()
+    event_data["reason_note"] = reason_note
+
+    if event_type not in (MatchEvent.Type.YELLOW, MatchEvent.Type.RED):
+        if reason_code is not None or reason_note:
+            raise DomainValidationError("Card reason fields are only valid for card events")
+        return
+
+    if event_data.get("period") is None:
+        raise DomainValidationError("Card events require period")
+    if reason_code is None:
+        raise DomainValidationError("Card events require reason_code")
+    if event_type == MatchEvent.Type.YELLOW:
+        allowed_reasons = YELLOW_REASONS
+    else:
+        if reason_code == SECOND_CAUTION_REASON:
+            raise DomainValidationError("Second caution dismissal is generated automatically")
+        allowed_reasons = RED_REASONS
+    if reason_code not in allowed_reasons:
+        raise DomainValidationError("reason_code does not apply to this card type")
+    if not is_reason_enabled(match.tournament.regulation, reason_code):
+        raise DomainValidationError("reason_code is disabled by the tournament regulation")
+    if reason_code == "other" and not reason_note:
+        raise DomainValidationError("reason_note is required for the other reason")
+    if reason_code != "other" and reason_note:
+        raise DomainValidationError("reason_note is only valid for the other reason")
+
+    entry_id = event_data["entry_id"]
+    player_id = event_data["entry_player_id"]
+    lineup = MatchLineup.objects.filter(match=match, entry_id=entry_id).first()
+    if lineup is None:
+        eligible_player = EntryPlayer.objects.filter(
+            pk=player_id,
+            entry_id=entry_id,
+            status=EntryPlayer.Status.ACTIVE,
+        ).exists()
+    else:
+        eligible_player = lineup.players.filter(entry_player_id=player_id).exists()
+    if not eligible_player:
+        raise DomainValidationError("Player must be included in the match lineup or active roster")
+
+    ignored = ignored_event_ids or set()
+    voided_ids = _voided_event_ids(match) | ignored
+    active_red = MatchEvent.objects.filter(
+        match=match,
+        type=MatchEvent.Type.RED,
+        entry_id=entry_id,
+        player_id=player_id,
+    ).exclude(pk__in=voided_ids)
+    if active_red.exists():
+        raise DomainValidationError("A sent-off player cannot receive another card")
+
+
+def reconcile_second_caution_dismissals(match: Match) -> list[MatchEvent]:
+    """Создает или аннулирует системные отмены, приводя их в соответствие с актуальной историей предупреждений."""
+    voided_ids = _voided_event_ids(match)
+    cautions_by_player: dict[tuple[int, int], list[MatchEvent]] = {}
+    cautions = (
+        MatchEvent.objects.filter(match=match, type=MatchEvent.Type.YELLOW)
+        .exclude(pk__in=voided_ids)
+        .order_by("seq")
+    )
+    for caution in cautions:
+        cautions_by_player.setdefault((caution.entry_id, caution.player_id), []).append(caution)
+    expected_sources = {
+        player_key: cautions[1]
+        for player_key, cautions in cautions_by_player.items()
+        if len(cautions) >= 2
+    }
+
+    created_events: list[MatchEvent] = []
+    generated_dismissals = list(
+        MatchEvent.objects.filter(
+            match=match,
+            type=MatchEvent.Type.RED,
+            derived_from_event__isnull=False,
+        ).select_related("derived_from_event")
+    )
+    active_by_source = {
+        event.derived_from_event_id: event
+        for event in generated_dismissals
+        if event.pk not in voided_ids
+    }
+
+    last_seq = MatchEvent.objects.filter(match=match).aggregate(value=Max("seq"))["value"] or 0
+    for dismissal in generated_dismissals:
+        source = dismissal.derived_from_event
+        expected = expected_sources.get((dismissal.entry_id, dismissal.player_id))
+        if dismissal.pk not in voided_ids and (expected is None or expected.pk != source.pk):
+            last_seq += 1
+            void_event = MatchEvent.objects.create(
+                match=match,
+                seq=last_seq,
+                type=MatchEvent.Type.VOID,
+                target_event=dismissal,
+                source=MatchEvent.Source.SYSTEM,
+            )
+            void_event.voided = False
+            created_events.append(void_event)
+
+    voided_ids = _voided_event_ids(match)
+    active_red_by_player = set(
+        MatchEvent.objects.filter(match=match, type=MatchEvent.Type.RED)
+        .exclude(pk__in=voided_ids)
+        .values_list("entry_id", "player_id")
+    )
+    for (entry_id, player_id), source in expected_sources.items():
+        if (entry_id, player_id) in active_red_by_player:
+            continue
+        existing = active_by_source.get(source.pk)
+        if existing is not None and existing.pk not in voided_ids:
+            continue
+        last_seq += 1
+        dismissal = MatchEvent.objects.create(
+            match=match,
+            seq=last_seq,
+            type=MatchEvent.Type.RED,
+            entry_id=entry_id,
+            player_id=player_id,
+            card_reason=SECOND_CAUTION_REASON,
+            period=source.period,
+            clock_ms=source.clock_ms,
+            minute=source.minute,
+            second=source.second,
+            source=MatchEvent.Source.SYSTEM,
+            derived_from_event=source,
+        )
+        dismissal.voided = False
+        created_events.append(dismissal)
+    return created_events
 
 
 def calculate_match_score(match: Match) -> tuple[int, int]:
@@ -260,6 +424,7 @@ def append_match_event(
 ) -> tuple[dict[str, Any], bool]:
     """Appends or deduplicates one event and returns updated score and sequence."""
     lease_token = event_data.pop("lease_token")
+    generated_events: list[MatchEvent] = []
     if event_data["clock_ms"] is None and (
         event_data["minute"] is not None or event_data["second"] is not None
     ):
@@ -288,6 +453,8 @@ def append_match_event(
                 and existing.entry_id == event_data["entry_id"]
                 and existing.player_id == event_data["entry_player_id"]
                 and existing.related_player_id == event_data["related_entry_player_id"]
+                and existing.card_reason == event_data["reason_code"]
+                and existing.reason_note == (event_data["reason_note"] or "")
                 and existing.period == event_data["period"]
                 and existing.clock_ms == event_data["clock_ms"]
                 and existing.needs_review == event_data["needs_review"]
@@ -302,11 +469,12 @@ def append_match_event(
                     code="event_conflict",
                 )
             _renew_lease(match)
-            return _event_append_result(existing, match), False
+            generated = list(MatchEvent.objects.filter(derived_from_event=existing).order_by("seq"))
+            return _event_append_result(existing, match, generated_events=generated), False
 
         if match.status != Match.Status.LIVE:
             raise ConflictError("Events can only be added to a live match", code="match_not_live")
-        _validate_event(match, event_data)
+        target_event = _validate_event(match, event_data)
         last_seq = MatchEvent.objects.filter(match=match).aggregate(value=Max("seq"))["value"] or 0
         event = MatchEvent.objects.create(
             id=event_data["id"],
@@ -318,6 +486,8 @@ def append_match_event(
             entry_id=event_data["entry_id"],
             player_id=event_data["entry_player_id"],
             related_player_id=event_data["related_entry_player_id"],
+            card_reason=event_data["reason_code"],
+            reason_note=event_data["reason_note"] or "",
             period=event_data["period"],
             clock_ms=event_data["clock_ms"],
             minute=event_data["minute"],
@@ -327,6 +497,12 @@ def append_match_event(
             needs_review=event_data["needs_review"],
             source=MatchEvent.Source.JUDGE,
         )
+        if (
+            event.type == MatchEvent.Type.VOID
+            and target_event is not None
+            and target_event.type == MatchEvent.Type.YELLOW
+        ) or event.type == MatchEvent.Type.YELLOW:
+            generated_events = reconcile_second_caution_dismissals(match)
         match.home_score, match.away_score = calculate_match_score(match)
         fields_to_update = ["home_score", "away_score"]
         if event.type == MatchEvent.Type.FINISH:
@@ -336,10 +512,15 @@ def append_match_event(
         match.save(update_fields=fields_to_update)
         _renew_lease(match)
         event.voided = False
-        return _event_append_result(event, match), True
+        return _event_append_result(event, match, generated_events=generated_events), True
 
 
-def _event_append_result(event: MatchEvent, match: Match) -> dict[str, Any]:
+def _event_append_result(
+    event: MatchEvent,
+    match: Match,
+    *,
+    generated_events: list[MatchEvent] | None = None,
+) -> dict[str, Any]:
     """Builds the stable append response envelope from persisted match state."""
     match.refresh_from_db(fields=["home_score", "away_score"])
     last_seq = (
@@ -351,6 +532,7 @@ def _event_append_result(event: MatchEvent, match: Match) -> dict[str, Any]:
         ).exists()
     return {
         "event": event,
+        "generated_events": generated_events or [],
         "home_score": match.home_score,
         "away_score": match.away_score,
         "last_seq": last_seq,
@@ -371,6 +553,7 @@ def append_match_events(
                 match_id, judge_id, {**item, "lease_token": lease_token}
             )
             results.append(result["event"])
+            results.extend(result.get("generated_events", []))
             created_any = created_any or created
         match = _get_match_for_update(match_id)
         latest = (

@@ -60,3 +60,6 @@ EventPeriod = Literal[
 
 
 EventSource = Literal["judge", "organizer", "system"]
+
+
+CardType = Literal["yellow", "red"]

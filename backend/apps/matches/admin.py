@@ -37,6 +37,9 @@ class MatchEventInline(admin.TabularInline):
         "entry",
         "player",
         "related_player",
+        "card_reason",
+        "reason_note",
+        "derived_from_event",
         "period",
         "clock_ms",
         "minute",
@@ -126,6 +129,9 @@ class MatchEventAdmin(admin.ModelAdmin):
         "entry",
         "player",
         "related_player",
+        "card_reason",
+        "reason_note",
+        "derived_from_event",
         "device_id",
         "minute",
         "second",
@@ -155,6 +161,9 @@ class MatchEventAdmin(admin.ModelAdmin):
         "client_created_at",
         "created_at",
         "target_event",
+        "card_reason",
+        "reason_note",
+        "derived_from_event",
     )
     list_select_related = ("match", "entry__team", "player__player")
 

@@ -4,6 +4,9 @@ from typing import Any
 from ninja import Schema
 from pydantic import Field
 
+from apps.matches.card_reasons import reason_options
+from apps.matches.schemas.events import CardReasonOptionOut
+
 from .common import EntryCaptainOut, EntryTeamOut
 from .types import StageKind, TournamentEntryStatus, TournamentStatus, TournamentVisibility
 
@@ -41,11 +44,17 @@ class OrganizerTournamentOut(Schema):
     status: TournamentStatus
     visibility: TournamentVisibility
     regulation: dict[str, Any]
+    card_reason_options: list[CardReasonOptionOut]
     registration_deadline: datetime | None
     starts_on: date | None
     ends_on: date | None
     created_at: datetime
     updated_at: datetime
+
+    @staticmethod
+    def resolve_card_reason_options(tournament) -> list[dict]:
+        """Возвращает настраиваемые метки причин, а также информацию о том, включены ли они в данный момент."""
+        return reason_options(tournament.regulation, enabled_only=False)
 
 
 class OrganizerTournamentWriteIn(Schema):

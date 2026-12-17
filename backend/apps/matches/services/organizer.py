@@ -13,6 +13,7 @@ from apps.common.errors import (
     ForbiddenError,
     NotFoundError,
 )
+from apps.matches.card_reasons import reason_options
 from apps.matches.models import (
     Match,
     MatchEvent,
@@ -25,6 +26,8 @@ from apps.matches.models import (
 from apps.matches.services.protocol import (
     LEASE_FIELDS,
     calculate_match_score,
+    reconcile_second_caution_dismissals,
+    validate_card_event,
     validate_player_event_fields,
 )
 from apps.teams.models import EntryPlayer, TournamentEntry
@@ -149,7 +152,7 @@ def get_match_lineups_for_judge(match_id: int) -> dict[str, Any]:
     """Returns both participant entries and their lineups or tournament rosters."""
     match = (
         Match.objects.filter(pk=match_id)
-        .select_related("home_entry__team", "away_entry__team")
+        .select_related("home_entry__team", "away_entry__team", "tournament")
         .first()
     )
     if match is None:
@@ -201,7 +204,11 @@ def get_match_lineups_for_judge(match_id: int) -> dict[str, Any]:
                 "players": players,
             }
         )
-    return {"match_id": match.id, "items": items}
+    return {
+        "match_id": match.id,
+        "items": items,
+        "card_reason_options": reason_options(match.tournament.regulation, enabled_only=True),
+    }
 
 
 def decide_organizer_match_lineup(
@@ -541,6 +548,11 @@ def correct_organizer_match_event(
             raise ConflictError(
                 "Only original protocol events can be corrected", code="event_not_original"
             )
+        if target.derived_from_event_id is not None:
+            raise ConflictError(
+                "A generated dismissal can only be corrected by correcting its caution",
+                code="derived_event_correction_forbidden",
+            )
         if MatchEvent.objects.filter(
             match=match, type=MatchEvent.Type.VOID, target_event=target
         ).exists():
@@ -564,6 +576,18 @@ def correct_organizer_match_event(
             if entry_id is not None and entry_id not in participant_ids:
                 raise DomainValidationError("Event entry must be a match participant")
             validate_player_event_fields(replacement["type"], entry_id, player_id)
+            ignored_card_ids = {target.id}
+            if target.type == MatchEvent.Type.YELLOW:
+                ignored_card_ids.update(
+                    MatchEvent.objects.filter(
+                        match=match,
+                        type=MatchEvent.Type.RED,
+                        entry_id=target.entry_id,
+                        player_id=target.player_id,
+                        derived_from_event__isnull=False,
+                    ).values_list("id", flat=True)
+                )
+            validate_card_event(match, replacement, ignored_event_ids=ignored_card_ids)
             if player_id is not None and (
                 entry_id is None
                 or not EntryPlayer.objects.filter(pk=player_id, entry_id=entry_id).exists()
@@ -592,12 +616,20 @@ def correct_organizer_match_event(
                 entry_id=replacement.get("entry_id"),
                 player_id=replacement.get("entry_player_id"),
                 related_player_id=replacement.get("related_entry_player_id"),
+                card_reason=replacement.get("reason_code"),
+                reason_note=replacement.get("reason_note") or "",
                 period=replacement.get("period"),
                 clock_ms=replacement.get("clock_ms"),
                 minute=replacement.get("minute"),
                 second=replacement.get("second"),
                 source=MatchEvent.Source.ORGANIZER,
             )
+        generated_events = []
+        if target.type in (MatchEvent.Type.YELLOW, MatchEvent.Type.RED) or (
+            replacement is not None
+            and replacement["type"] in (MatchEvent.Type.YELLOW, MatchEvent.Type.RED)
+        ):
+            generated_events = reconcile_second_caution_dismissals(match)
         ProtocolCorrectionAudit.objects.create(
             match=match,
             target_event=target,
@@ -636,6 +668,7 @@ def correct_organizer_match_event(
             "match_id": match.id,
             "voided_event_id": str(target.id),
             "replacement_event": replacement_event,
+            "generated_events": generated_events,
             "home_score": match.home_score,
             "away_score": match.away_score,
             "status": match.status,

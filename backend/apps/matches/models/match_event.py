@@ -57,6 +57,8 @@ class MatchEvent(models.Model):
         on_delete=models.PROTECT,
         related_name="related_match_events",
     )
+    card_reason = models.CharField(max_length=64, null=True, blank=True)
+    reason_note = models.CharField(max_length=500, blank=True)
     period = models.CharField(max_length=24, choices=Period.choices, null=True, blank=True)
     clock_ms = models.PositiveBigIntegerField(null=True, blank=True)
     minute = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -71,6 +73,13 @@ class MatchEvent(models.Model):
         blank=True,
         on_delete=models.PROTECT,
         related_name="revisions",
+    )
+    derived_from_event = models.OneToOneField(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="generated_dismissal",
     )
 
     class Meta:
@@ -123,6 +132,10 @@ class MatchEvent(models.Model):
                 condition=Q(target_event__isnull=True) | ~Q(target_event=F("id")),
                 name="matches_event_not_self_target_ck",
             ),
+            models.CheckConstraint(
+                condition=Q(derived_from_event__isnull=True) | Q(type="red"),
+                name="matches_derived_dismissal_must_be_red_ck",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -133,6 +146,16 @@ class MatchEvent(models.Model):
         """Проверяет принадлежность события матчу, команде и игроку."""
         if self.target_event_id and self.match_id and self.target_event.match_id != self.match_id:
             raise ValidationError({"target_event": "Target event must belong to the same match."})
+        if (
+            self.derived_from_event_id
+            and self.match_id
+            and self.derived_from_event.match_id != self.match_id
+        ):
+            raise ValidationError(
+                {"derived_from_event": "Source event must belong to the same match."}
+            )
+        if self.derived_from_event_id == self.pk and self.pk is not None:
+            raise ValidationError({"derived_from_event": "An event cannot derive from itself."})
         if self.entry_id and self.match_id and self.entry.tournament_id != self.match.tournament_id:
             raise ValidationError({"entry": "Entry must belong to the match tournament."})
         if self.player_id and self.entry_id and self.player.entry_id != self.entry_id:

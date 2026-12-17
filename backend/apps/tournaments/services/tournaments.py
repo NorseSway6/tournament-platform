@@ -4,6 +4,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 
 from apps.common.errors import ConflictError, DomainValidationError, NotFoundError
+from apps.matches.card_reasons import validate_reason_codes
 from apps.organizations.models import Organization, OrganizationMember
 from apps.tournaments.models import Tournament, TournamentMember
 
@@ -20,6 +21,15 @@ def _validate_regulation(regulation: dict) -> None:
     """Проверяет поддерживаемую сейчас часть регламента таблицы."""
     if not isinstance(regulation, dict):
         raise DomainValidationError("regulation must be an object")
+    discipline = regulation.get("discipline")
+    if discipline is not None:
+        if not isinstance(discipline, dict):
+            raise DomainValidationError("regulation.discipline must be an object")
+        if "card_reasons" in discipline:
+            try:
+                validate_reason_codes(discipline["card_reasons"])
+            except ValueError as error:
+                raise DomainValidationError(str(error)) from error
     standings = regulation.get("standings")
     if standings is None:
         return
