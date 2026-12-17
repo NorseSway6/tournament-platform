@@ -39,6 +39,10 @@ from apps.organizations.api.routes import (
 from apps.organizations.api.routes import (
     router as organizations_organizer_router,
 )
+from apps.standings_stats.api.routes import (
+    match_statistics_router,
+    tournament_scorers_router,
+)
 from apps.teams.api.routes import (
     captain_router as team_captain_router,
 )
@@ -112,8 +116,10 @@ def readiness_check(request):
 
 # Публичные роутеры
 api.add_router("/tournaments", tournaments_public_router)
+api.add_router("/tournaments", tournament_scorers_router)
 api.add_router("", matches_public_router)
 api.add_router("/matches", matches_router)
+api.add_router("/matches", match_statistics_router)
 api.add_router("/organizations", organizations_public_router)
 api.add_router("", teams_router)
 

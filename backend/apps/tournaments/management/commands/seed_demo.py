@@ -16,9 +16,11 @@ from django.utils import timezone
 from apps.identity_access.models import User
 from apps.matches.models import (
     Match,
+    MatchEvent,
     MatchLineup,
     MatchLineupPlayer,
     MatchOfficial,
+    ProtocolCorrectionAudit,
     Venue,
 )
 from apps.matches.schemas.events import MatchEventCreate
@@ -68,11 +70,19 @@ class Command(BaseCommand):
             action="store_true",
             help="Разрешить запуск при DEBUG=false (по умолчанию команда работает только в DEBUG).",
         )
+        parser.add_argument(
+            "--reset-protocol",
+            action="store_true",
+            help="Очистить только протоколы существующего демо-турнира и записать их заново.",
+        )
 
     def handle(self, *args, **options):
         if not settings.DEBUG and not options["force"]:
             raise CommandError("seed_demo работает только при DJANGO_DEBUG=true (или с --force).")
         if Organization.objects.filter(slug=ORG_SLUG).exists():
+            if options["reset_protocol"]:
+                self._reset_demo_protocol()
+                return
             self.stdout.write("Демо-данные уже есть, ничего не делаю.")
             return
 
@@ -84,6 +94,58 @@ class Command(BaseCommand):
             self._play_matches(matches, entries, players, users["demo_ref"])
 
         self._print_summary(org, tournament, matches)
+
+    def _reset_demo_protocol(self):
+        """Перезаписывает протоколы демо-матчей, не затрагивая данные турнира."""
+        tournament = Tournament.objects.filter(organization__slug=ORG_SLUG, slug="demo-cup").first()
+        if tournament is None:
+            raise CommandError("Демо-турнир не найден; выполните seed_demo без --reset-protocol.")
+        matches = list(Match.objects.filter(tournament=tournament).order_by("id"))
+        referee = User.objects.filter(username="demo_ref").first()
+        entries = list(TournamentEntry.objects.filter(tournament=tournament).order_by("id"))
+        if referee is None or len(entries) != 4 or len(matches) < 4:
+            raise CommandError("Демо-данные неполные; выполните полный сброс демо-данных.")
+        players = [
+            list(EntryPlayer.objects.filter(entry=entry).order_by("number", "id"))
+            for entry in entries
+        ]
+        with transaction.atomic():
+            ProtocolCorrectionAudit.objects.filter(match__in=matches).delete()
+            MatchLineup.objects.filter(match__in=matches).delete()
+            MatchEvent.objects.filter(
+                match__in=matches,
+                type__in=(MatchEvent.Type.VOID, MatchEvent.Type.REVIEW_OK),
+            ).delete()
+            MatchEvent.objects.filter(
+                match__in=matches,
+                type__in=(MatchEvent.Type.RED, MatchEvent.Type.SHOT),
+            ).delete()
+            MatchEvent.objects.filter(match__in=matches).delete()
+            for match in matches:
+                match.status = Match.Status.SCHEDULED
+                match.home_score = None
+                match.away_score = None
+                match.started_at = None
+                match.finished_at = None
+                match.confirmed_at = None
+                match.lease_token = None
+                match.lease_judge = None
+                match.lease_expires_at = None
+                match.save(
+                    update_fields=[
+                        "status",
+                        "home_score",
+                        "away_score",
+                        "started_at",
+                        "finished_at",
+                        "confirmed_at",
+                        "lease_token",
+                        "lease_judge",
+                        "lease_expires_at",
+                    ]
+                )
+            self._play_matches(matches, entries, players, referee)
+        self.stdout.write(self.style.SUCCESS("Протоколы демо-матчей обновлены."))
 
     # ---------- пользователи и организация ----------
 
@@ -222,27 +284,78 @@ class Command(BaseCommand):
             m1,
             referee,
             [
-                ("goal", a, pa[5], 12),  # гол Спартака, 12-я минута
-                ("yellow", b, pb[3], 25),
-                ("goal", b, pb[6], 30),
-                ("goal", a, pa[5], 65),
+                ("restart", a, None, 0, {"restart_kind": "kickoff"}),
+                (
+                    "shot",
+                    a,
+                    pa[5],
+                    12,
+                    {"shot_outcome": "goal", "goal_kind": "open_play", "assistant": pa[3]},
+                ),
+                ("yellow", b, pb[3], 25, "dissent"),
+                ("penalty_awarded", b, pb[1], 28, {"reference": "m1_penalty"}),
+                (
+                    "shot",
+                    b,
+                    pb[6],
+                    30,
+                    {
+                        "shot_outcome": "goal",
+                        "goal_kind": "penalty",
+                        "linked_reference": "m1_penalty",
+                    },
+                ),
+                ("yellow", b, pb[3], 55, "persistent_infringements"),
+                (
+                    "shot",
+                    a,
+                    pa[5],
+                    65,
+                    {"shot_outcome": "goal", "goal_kind": "other_set_piece", "assistant": pa[4]},
+                ),
             ],
         )
-        # матч 2: Торпедо 0:0 Локомотив (подтверждён)
-        self._play(m2, referee, [("yellow", c, pc[2], 40)])
-        # матч 3: Спартак 3:1 Торпедо (подтверждён)
+        # матч 2: Торпедо 0:0 Локомотив, статистические эпизоды без голов.
+        self._play(
+            m2,
+            referee,
+            [
+                ("shot", c, pc[2], 8, {"shot_outcome": "saved", "goalkeeper": pd[0]}),
+                ("foul", d, pd[2], 17),
+                ("restart", c, None, 18, {"restart_kind": "direct_free_kick"}),
+                ("offside", c, pc[4], 29),
+                ("restart", d, None, 30, {"restart_kind": "goal_kick"}),
+                ("shot", c, pc[5], 40, {"shot_outcome": "blocked"}),
+                ("yellow", c, pc[2], 45, "unsporting_behavior"),
+                ("restart", c, None, 60, {"restart_kind": "corner"}),
+                ("injury", d, pd[5], 72),
+            ],
+        )
+        # матч 3: Спартак 3:1 Торпедо (подтверждён), прямая красная Торпедо
         self._play(
             m3,
             referee,
             [
-                ("goal", a, pa[5], 10),
-                ("goal", c, pc[6], 33),
-                ("goal", a, pa[5], 58),
-                ("goal", a, pa[4], 80),
+                ("shot", a, pa[5], 10, {"shot_outcome": "goal", "goal_kind": "open_play"}),
+                ("shot", c, pc[6], 33, {"shot_outcome": "goal", "goal_kind": "open_play"}),
+                ("own_goal", c, pc[4], 58),
+                ("red", c, pc[1], 70, "serious_foul_play"),
+                (
+                    "shot",
+                    a,
+                    pa[4],
+                    80,
+                    {"shot_outcome": "goal", "goal_kind": "direct_free_kick"},
+                ),
             ],
         )
         # матч 4: Динамо — Локомотив идёт прямо сейчас (счёт 1:0, не завершён)
-        self._play(m4, referee, [("goal", b, pb[6], 15)], finish=False)
+        self._play(
+            m4,
+            referee,
+            [("shot", b, pb[6], 15, {"shot_outcome": "goal", "goal_kind": "open_play"})],
+            finish=False,
+        )
 
         # состав на матч 4 уже принят, чтобы судья видел заявки
         for entry, team_players in ((b, pb), (d, pd)):
@@ -266,10 +379,15 @@ class Command(BaseCommand):
         token = lease["lease_token"]
         device_id = uuid4()
         seq = 0
+        event_references = {}
 
-        def add(event_type, period, clock_min, entry=None, entry_player=None):
+        def add(event_type, period, clock_min, entry=None, entry_player=None, **data):
             nonlocal seq
             seq += 1
+            reference = data.pop("reference", None)
+            linked_reference = data.pop("linked_reference", None)
+            assistant = data.pop("assistant", None)
+            goalkeeper = data.pop("goalkeeper", None)
             payload = MatchEventCreate(
                 lease_token=token,
                 id=uuid4(),
@@ -278,15 +396,32 @@ class Command(BaseCommand):
                 type=event_type,
                 entry_id=entry.id if entry else None,
                 entry_player_id=entry_player.id if entry_player else None,
+                assistant_entry_player_id=assistant.id if assistant else None,
+                goalkeeper_entry_player_id=goalkeeper.id if goalkeeper else None,
+                linked_event_id=event_references.get(linked_reference)
+                if linked_reference
+                else None,
+                shot_outcome=data.pop("shot_outcome", None),
+                goal_kind=data.pop("goal_kind", None),
+                restart_kind=data.pop("restart_kind", None),
+                reason_code=data.pop("reason_code", None),
                 period=period,
                 clock_ms=clock_min * 60_000,
+                **data,
             ).model_dump()
-            append_match_event(match.id, referee.id, payload)
+            result, _ = append_match_event(match.id, referee.id, payload)
+            if reference:
+                event_references[reference] = result["event"].id
+            return result["event"]
 
         add("period_start", "first_half", 0)
-        for event_type, entry, entry_player, minute in events:
+        for event in events:
+            event_type, entry, entry_player, minute, *extra = event
+            event_data = extra[0] if extra else {}
+            if isinstance(event_data, str):
+                event_data = {"reason_code": event_data}
             period = "first_half" if minute <= 45 else "second_half"
-            add(event_type, period, minute, entry, entry_player)
+            add(event_type, period, minute, entry, entry_player, **event_data)
         if finish:
             add("finish", "second_half", 90)
             confirm_match(match.id, referee.id, token)

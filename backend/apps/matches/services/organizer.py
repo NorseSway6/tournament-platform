@@ -28,7 +28,9 @@ from apps.matches.services.protocol import (
     calculate_match_score,
     reconcile_second_caution_dismissals,
     validate_card_event,
+    validate_match_event,
     validate_player_event_fields,
+    void_linked_penalty_shots,
 )
 from apps.teams.models import EntryPlayer, TournamentEntry
 from apps.tournaments.models import Group, Round, Stage, Tournament
@@ -598,6 +600,26 @@ def correct_organizer_match_event(
                     raise DomainValidationError("Substitution requires two different players")
                 if not EntryPlayer.objects.filter(pk=related_player_id, entry_id=entry_id).exists():
                     raise DomainValidationError("related_entry_player_id must belong to entry_id")
+            if replacement["type"] not in (
+                MatchEvent.Type.YELLOW,
+                MatchEvent.Type.RED,
+                MatchEvent.Type.SUBSTITUTION,
+            ):
+                validate_match_event(
+                    match,
+                    {
+                        **replacement,
+                        "target_event_id": None,
+                        "related_entry_player_id": related_player_id,
+                        "assistant_entry_player_id": replacement.get("assistant_entry_player_id"),
+                        "goalkeeper_entry_player_id": replacement.get("goalkeeper_entry_player_id"),
+                        "linked_event_id": replacement.get("linked_event_id"),
+                        "shot_outcome": replacement.get("shot_outcome"),
+                        "goal_kind": replacement.get("goal_kind"),
+                        "restart_kind": replacement.get("restart_kind"),
+                        "shootout_number": replacement.get("shootout_number"),
+                    },
+                )
 
         last_seq = MatchEvent.objects.filter(match=match).aggregate(value=Max("seq"))["value"] or 0
         void_event = MatchEvent.objects.create(
@@ -607,15 +629,28 @@ def correct_organizer_match_event(
             target_event=target,
             source=MatchEvent.Source.ORGANIZER,
         )
+        generated_events = []
+        if target.type == MatchEvent.Type.PENALTY_AWARDED:
+            generated_events.extend(void_linked_penalty_shots(match, target))
         replacement_event = None
         if replacement is not None:
+            replacement_seq = (
+                MatchEvent.objects.filter(match=match).aggregate(value=Max("seq"))["value"] or 0
+            ) + 1
             replacement_event = MatchEvent.objects.create(
                 match=match,
-                seq=last_seq + 2,
+                seq=replacement_seq,
                 type=replacement["type"],
                 entry_id=replacement.get("entry_id"),
                 player_id=replacement.get("entry_player_id"),
                 related_player_id=replacement.get("related_entry_player_id"),
+                assistant_id=replacement.get("assistant_entry_player_id"),
+                goalkeeper_id=replacement.get("goalkeeper_entry_player_id"),
+                linked_event_id=replacement.get("linked_event_id"),
+                shot_outcome=replacement.get("shot_outcome"),
+                goal_kind=replacement.get("goal_kind"),
+                restart_kind=replacement.get("restart_kind"),
+                shootout_number=replacement.get("shootout_number"),
                 card_reason=replacement.get("reason_code"),
                 reason_note=replacement.get("reason_note") or "",
                 period=replacement.get("period"),
@@ -624,7 +659,6 @@ def correct_organizer_match_event(
                 second=replacement.get("second"),
                 source=MatchEvent.Source.ORGANIZER,
             )
-        generated_events = []
         if target.type in (MatchEvent.Type.YELLOW, MatchEvent.Type.RED) or (
             replacement is not None
             and replacement["type"] in (MatchEvent.Type.YELLOW, MatchEvent.Type.RED)

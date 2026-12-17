@@ -144,7 +144,13 @@ def _with_events(queryset: QuerySet[Match]) -> QuerySet[Match]:
     )
     events = (
         MatchEvent.objects.annotate(voided=Exists(voids))
-        .select_related("player__player", "related_player__player")
+        .select_related(
+            "player__player",
+            "related_player__player",
+            "assistant__player",
+            "goalkeeper__player",
+            "linked_event",
+        )
         .order_by("seq")
     )
     return queryset.prefetch_related(Prefetch("events", queryset=events, to_attr="public_events"))
@@ -166,6 +172,18 @@ def get_match_for_viewer(match_id: int, user=None) -> Match | None:
     if public_match is not None:
         return public_match
     match = get_organizer_match(match_id)
+    if match is None or not can_view_match(user, match):
+        return None
+    return match
+
+
+def get_match_for_statistics(match_id: int, user=None) -> Match | None:
+    """Ищет доступный пользователю матч без предварительной загрузки всей ленты событий."""
+    related = ("tournament", "home_entry__team", "away_entry__team")
+    public_match = _public_match_queryset().select_related(*related).filter(pk=match_id).first()
+    if public_match is not None:
+        return public_match
+    match = Match.objects.select_related(*related).filter(pk=match_id).first()
     if match is None or not can_view_match(user, match):
         return None
     return match
@@ -195,7 +213,13 @@ def get_match_event_feed(match_id: int, after_seq: int, user=None) -> dict | Non
     items = (
         events.filter(seq__gt=after_seq)
         .annotate(voided=Exists(voids))
-        .select_related("player__player", "related_player__player")
+        .select_related(
+            "player__player",
+            "related_player__player",
+            "assistant__player",
+            "goalkeeper__player",
+            "linked_event",
+        )
         .order_by("seq")
     )
     return {"match_id": match_id, "after_seq": after_seq, "last_seq": last_seq, "items": items}
