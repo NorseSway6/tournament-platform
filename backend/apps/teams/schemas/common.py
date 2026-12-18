@@ -35,10 +35,41 @@ class TournamentMembership(Schema):
     status: TournamentStatus
 
 
+class PublicRosterPlayerOut(Schema):
+    """Публичное имя и игровой номер игрока турнирного ростера."""
+
+    id: int
+    first_name: str
+    last_name: str
+    middle_name: str
+    number: int
+
+    @staticmethod
+    def resolve_id(entry_player) -> int:
+        return entry_player.player_id
+
+    @staticmethod
+    def resolve_first_name(entry_player) -> str:
+        return entry_player.player.first_name
+
+    @staticmethod
+    def resolve_last_name(entry_player) -> str:
+        return entry_player.player.last_name
+
+    @staticmethod
+    def resolve_middle_name(entry_player) -> str:
+        return entry_player.player.middle_name
+
+    @staticmethod
+    def resolve_number(entry_player) -> int:
+        return entry_player.number
+
+
 class TeamTournamentMembership(TournamentMembership):
     """Турнир и статус заявки команды на участие в нём."""
 
     entry_status: TournamentEntryStatus
+    players: list[PublicRosterPlayerOut]
 
     @staticmethod
     def resolve_id(entry) -> int:
@@ -64,6 +95,11 @@ class TeamTournamentMembership(TournamentMembership):
     def resolve_entry_status(entry) -> str:
         """Возвращает статус заявки команды на турнир."""
         return entry.status
+
+    @staticmethod
+    def resolve_players(entry) -> list:
+        """Возвращает активный ростер из публичного selector-а."""
+        return entry.public_players
 
 
 class TeamOut(Schema):
@@ -122,3 +158,31 @@ class PlayerOut(Schema):
     def resolve_entries(player) -> list:
         """Возвращает только публичные активные составы игрока."""
         return player.public_memberships
+
+
+class PublicSearchTeamOut(Schema):
+    """Краткий результат публичного поиска команды."""
+
+    id: int
+    name: str
+    city: str
+
+
+class PublicSearchPlayerOut(Schema):
+    """Краткий результат публичного поиска игрока."""
+
+    id: int
+    full_name: str
+
+    @staticmethod
+    def resolve_full_name(player) -> str:
+        return " ".join(
+            part for part in (player.last_name, player.first_name, player.middle_name) if part
+        )
+
+
+class PublicSearchOut(Schema):
+    """Результаты глобального поиска по публичным командам и игрокам."""
+
+    teams: list[PublicSearchTeamOut]
+    players: list[PublicSearchPlayerOut]

@@ -1,23 +1,47 @@
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 
 from apps.teams.models import EntryPlayer, Player, Team, TournamentEntry
 from apps.tournaments.models import Tournament
 from apps.tournaments.selectors import PUBLIC_STATUSES
 
 
-def public_team(team_id: int) -> Team | None:
-    """Ищет команду с принятым участием в публичном турнире"""
-    visible_entries = TournamentEntry.objects.filter(
+def _visible_entries() -> QuerySet[TournamentEntry]:
+    """Возвращает принятые заявки в турнирах, доступных публичному API."""
+    return TournamentEntry.objects.filter(
         status=TournamentEntry.Status.ACCEPTED,
         tournament__visibility=Tournament.Visibility.PUBLIC,
         tournament__status__in=PUBLIC_STATUSES,
     ).select_related("tournament")
-    return (
-        Team.objects.filter(pk=team_id, entries__in=visible_entries)
-        .select_related("captain")
-        .prefetch_related(Prefetch("entries", queryset=visible_entries, to_attr="public_entries"))
-        .first()
+
+
+def _entries_with_public_players() -> QuerySet[TournamentEntry]:
+    """Загружает активный ростер вместе с публичной заявкой команды."""
+    visible_entries = _visible_entries().prefetch_related(
+        Prefetch(
+            "players",
+            queryset=EntryPlayer.objects.filter(status=EntryPlayer.Status.ACTIVE)
+            .select_related("player")
+            .order_by("number", "id"),
+            to_attr="public_players",
+        )
     )
+    return visible_entries
+
+
+def _public_teams(*, include_players: bool = True) -> QuerySet[Team]:
+    """Возвращает команды с заявками в публичных турнирах."""
+    visible_entries = _visible_entries()
+    queryset = Team.objects.filter(entries__in=visible_entries).select_related("captain").distinct()
+    if include_players:
+        queryset = queryset.prefetch_related(
+            Prefetch("entries", queryset=_entries_with_public_players(), to_attr="public_entries")
+        )
+    return queryset
+
+
+def public_team(team_id: int) -> Team | None:
+    """Ищет команду и её ростеры в принятых публичных заявках."""
+    return _public_teams().filter(pk=team_id).first()
 
 
 def public_player(player_id: int) -> Player | None:
@@ -43,3 +67,33 @@ def public_player(player_id: int) -> Player | None:
         )
         .first()
     )
+
+
+def public_search(query: str, *, limit: int = 10) -> dict[str, list]:
+    """Ищет команды и игроков только среди публичных турнирных заявок."""
+    term = query.strip()
+    if not term:
+        return {"teams": [], "players": []}
+
+    teams = list(
+        _public_teams(include_players=False)
+        .filter(Q(name__icontains=term) | Q(city__icontains=term))
+        .order_by("name", "id")[:limit]
+    )
+    visible_memberships = EntryPlayer.objects.filter(
+        status=EntryPlayer.Status.ACTIVE,
+        entry__status=TournamentEntry.Status.ACCEPTED,
+        entry__tournament__visibility=Tournament.Visibility.PUBLIC,
+        entry__tournament__status__in=PUBLIC_STATUSES,
+    )
+    players = list(
+        Player.objects.filter(entry_memberships__in=visible_memberships)
+        .filter(
+            Q(first_name__icontains=term)
+            | Q(last_name__icontains=term)
+            | Q(middle_name__icontains=term)
+        )
+        .distinct()
+        .order_by("last_name", "first_name", "id")[:limit]
+    )
+    return {"teams": teams, "players": players}

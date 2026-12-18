@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import Router
+from ninja import Query, Router
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -17,12 +17,12 @@ from apps.teams.schemas.captain import (
     EntryPlayersUpdateIn,
     TeamCaptainOut,
 )
-from apps.teams.schemas.common import PlayerOut, TeamOut
+from apps.teams.schemas.common import PlayerOut, PublicSearchOut, TeamOut
 from apps.teams.schemas.organizer import (
     EntryDecisionIn,
     EntryDecisionOut,
 )
-from apps.teams.selectors import public_player, public_team
+from apps.teams.selectors import public_player, public_search, public_team
 from apps.teams.services.captain import (
     create_captain_team,
     list_captain_teams,
@@ -40,6 +40,15 @@ router = Router(tags=["Teams and players"])
 router.add_router("", entries_router)
 captain_router = Router(tags=["Captain"], auth=captain_auth)
 organizer_router = Router(tags=["Organizer — entries"], auth=organizer_auth)
+
+
+@router.get("/search", response=api_response(PublicSearchOut), tags=["Public search"])
+def search_public_teams_and_players(
+    request: HttpRequest,
+    q: str = Query(..., min_length=1, max_length=100),
+):
+    """Ищет команды и игроков в принятых заявках публичных турниров."""
+    return public_search(q, limit=10)
 
 
 @router.get("/teams/{team_id}", response=api_response(TeamOut))

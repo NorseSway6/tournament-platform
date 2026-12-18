@@ -9,6 +9,29 @@ from apps.common.errors import (
 from apps.matches.models import Match, MatchLineup, MatchLineupPlayer
 from apps.teams.models import EntryPlayer, TournamentEntry
 
+APPLIED_LINEUP_STATUSES = (MatchLineup.Status.SUBMITTED, MatchLineup.Status.ACCEPTED)
+
+
+def applied_match_lineup(match_id: int, entry_id: int) -> MatchLineup | None:
+    """Возвращает только отправленный и ещё действующий состав матча."""
+    return MatchLineup.objects.filter(
+        match_id=match_id,
+        entry_id=entry_id,
+        status__in=APPLIED_LINEUP_STATUSES,
+    ).first()
+
+
+def is_match_player_eligible(match_id: int, entry_id: int, entry_player_id: int) -> bool:
+    """Проверяет игрока по отправленному составу или активному ростеру команды."""
+    lineup = applied_match_lineup(match_id, entry_id)
+    if lineup is not None:
+        return lineup.players.filter(entry_player_id=entry_player_id).exists()
+    return EntryPlayer.objects.filter(
+        pk=entry_player_id,
+        entry_id=entry_id,
+        status=EntryPlayer.Status.ACTIVE,
+    ).exists()
+
 
 def captain_entry_for_match(match_id: int, captain_id: int) -> tuple[Match, TournamentEntry]:
     """Находит заявку команды указанного капитана среди участников матча."""
@@ -50,10 +73,11 @@ def _lineup_for_captain(lineup_id: int, captain_id: int) -> MatchLineup:
 
 
 def _editable_match(match: Match) -> None:
-    """Разрешает редактирование состава до начала матча."""
-    if match.status not in (Match.Status.SCHEDULED, Match.Status.LINEUPS_OPEN):
+    """Разрешает работу с составом только во время приёма заявок."""
+    if match.status != Match.Status.LINEUPS_OPEN:
         raise ConflictError(
-            "Lineup can only be changed before the match starts", code="lineup_closed"
+            "Lineups can only be changed while lineup submission is open",
+            code="lineup_closed",
         )
 
 

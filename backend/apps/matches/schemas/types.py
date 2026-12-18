@@ -18,8 +18,14 @@ TechnicalResultType = Literal["tech_win_home", "tech_win_away", "walkover"]
 
 
 MatchEventType = Literal[
-    "goal",
+    "shot",
     "own_goal",
+    "penalty_awarded",
+    "shootout_kick",
+    "foul",
+    "offside",
+    "restart",
+    "injury",
     "yellow",
     "red",
     "sub",
@@ -32,6 +38,18 @@ MatchEventType = Literal[
     "review_ok",
     "note",
 ]
+
+ShotOutcome = Literal["goal", "saved", "blocked", "off_target", "woodwork"]
+GoalKind = Literal["open_play", "penalty", "direct_free_kick", "other_set_piece"]
+RestartKind = Literal[
+    "corner",
+    "direct_free_kick",
+    "indirect_free_kick",
+    "throw_in",
+    "goal_kick",
+    "kickoff",
+]
+ShootoutOutcome = Literal["scored", "saved", "missed", "woodwork"]
 
 
 LineupStatus = Literal["draft", "submitted", "accepted", "rejected"]
@@ -60,3 +78,6 @@ EventPeriod = Literal[
 
 
 EventSource = Literal["judge", "organizer", "system"]
+
+
+CardType = Literal["yellow", "red"]

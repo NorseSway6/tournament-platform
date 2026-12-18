@@ -5,7 +5,7 @@ from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q, QuerySet
 from django.utils import timezone as django_timezone
 
 from apps.matches.access import can_view_match
-from apps.matches.models import Match, MatchEvent
+from apps.matches.models import Match, MatchEvent, MatchLineup, MatchLineupPlayer
 from apps.teams.models import TournamentEntry
 from apps.tournaments.models import Tournament
 from apps.tournaments.selectors import PUBLIC_STATUSES
@@ -144,10 +144,27 @@ def _with_events(queryset: QuerySet[Match]) -> QuerySet[Match]:
     )
     events = (
         MatchEvent.objects.annotate(voided=Exists(voids))
-        .select_related("player__player", "related_player__player")
+        .select_related(
+            "player__player",
+            "related_player__player",
+            "assistant__player",
+            "goalkeeper__player",
+            "linked_event",
+        )
         .order_by("seq")
     )
-    return queryset.prefetch_related(Prefetch("events", queryset=events, to_attr="public_events"))
+    public_lineup_players = MatchLineupPlayer.objects.select_related(
+        "entry_player__player"
+    ).order_by("number_snapshot", "id")
+    public_lineups = MatchLineup.objects.filter(
+        status=MatchLineup.Status.ACCEPTED
+    ).prefetch_related(
+        Prefetch("players", queryset=public_lineup_players, to_attr="public_players")
+    )
+    return queryset.prefetch_related(
+        Prefetch("events", queryset=events, to_attr="public_events"),
+        Prefetch("lineups", queryset=public_lineups, to_attr="public_lineups"),
+    )
 
 
 def get_public_match(match_id: int) -> Match | None:
@@ -166,6 +183,18 @@ def get_match_for_viewer(match_id: int, user=None) -> Match | None:
     if public_match is not None:
         return public_match
     match = get_organizer_match(match_id)
+    if match is None or not can_view_match(user, match):
+        return None
+    return match
+
+
+def get_match_for_statistics(match_id: int, user=None) -> Match | None:
+    """Ищет доступный пользователю матч без предварительной загрузки всей ленты событий."""
+    related = ("tournament", "home_entry__team", "away_entry__team")
+    public_match = _public_match_queryset().select_related(*related).filter(pk=match_id).first()
+    if public_match is not None:
+        return public_match
+    match = Match.objects.select_related(*related).filter(pk=match_id).first()
     if match is None or not can_view_match(user, match):
         return None
     return match
@@ -195,7 +224,13 @@ def get_match_event_feed(match_id: int, after_seq: int, user=None) -> dict | Non
     items = (
         events.filter(seq__gt=after_seq)
         .annotate(voided=Exists(voids))
-        .select_related("player__player", "related_player__player")
+        .select_related(
+            "player__player",
+            "related_player__player",
+            "assistant__player",
+            "goalkeeper__player",
+            "linked_event",
+        )
         .order_by("seq")
     )
     return {"match_id": match_id, "after_seq": after_seq, "last_seq": last_seq, "items": items}

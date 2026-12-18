@@ -5,7 +5,12 @@ ifneq (,$(wildcard $(ENV_FILE)))
 endif
 
 .PHONY: piplock makemigrations migrate createsuperuser up down \
-	lint lint-fix format format-check
+	lint lint-fix format format-check run
+
+run:
+	@test -f .env || { echo "Создайте .env по примеру .env.example"; exit 1; }
+	docker compose up --build -d
+	docker compose exec -T backend python manage.py migrate
 
 piplock:
 	pipenv install

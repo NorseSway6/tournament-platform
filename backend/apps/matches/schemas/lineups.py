@@ -3,6 +3,7 @@ from typing import Literal
 from ninja import Schema
 from pydantic import Field
 
+from apps.matches.schemas.events import CardReasonOptionOut
 from apps.matches.schemas.types import LineupPlayerRole, LineupStatus
 
 
@@ -47,14 +48,14 @@ class MatchLineupOut(Schema):
 
 
 class JudgeLineupPlayerOut(Schema):
-    """Публичные данные игрока в заявке на матч."""
+    """Игрок отправленной заявки или fallback-ростера для протокола."""
 
     entry_player_id: int
     player_id: int
     name: str
     number: int
-    is_starter: bool
-    role: LineupPlayerRole
+    is_starter: bool | None
+    role: LineupPlayerRole | None
 
 
 class JudgeLineupOut(Schema):
@@ -75,6 +76,7 @@ class JudgeLineupsOut(Schema):
 
     match_id: int
     items: list[JudgeLineupOut]
+    card_reason_options: list[CardReasonOptionOut]
 
 
 class MatchLineupDecisionIn(Schema):

@@ -10,6 +10,8 @@ from .common import (
     VenueSummary,
 )
 from .events import (
+    CardReasonOptionOut,
+    CardReasonSummaryOut,
     EventPlayerSummary,
     MatchEventAppendOut,
     MatchEventCreate,
@@ -62,6 +64,7 @@ from .public import (
     TodayOut,
 )
 from .types import (
+    CardType,
     EntryStatus,
     EventPeriod,
     EventSource,
@@ -77,6 +80,9 @@ from .types import (
 __all__ = [
     "AvailableJudgeOut",
     "AvailableJudgesOut",
+    "CardReasonOptionOut",
+    "CardReasonSummaryOut",
+    "CardType",
     "EntryStatus",
     "EntrySummary",
     "EventPeriod",

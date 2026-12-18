@@ -6,11 +6,33 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.matches.schemas.types import (
+    CardType,
     EventPeriod,
     EventSource,
+    GoalKind,
     MatchEventType,
     MatchStatus,
+    RestartKind,
+    ShootoutOutcome,
+    ShotOutcome,
 )
+
+
+class CardReasonSummaryOut(Schema):
+    """Причина вынесения карточки, указанная в протоколе матча."""
+
+    code: str
+    name: str
+    card_type: CardType
+
+
+class CardReasonOptionOut(Schema):
+    """Причина, которую можно выбрать для одного из типов карт в соответствии с правилами турнира."""
+
+    code: str
+    name: str
+    card_type: CardType
+    enabled: bool
 
 
 class EventPlayerSummary(Schema):
@@ -46,6 +68,16 @@ class MatchEventOut(Schema):
     entry_id: int | None
     player: EventPlayerSummary | None
     related_entry_player_id: int | None
+    assistant: EventPlayerSummary | None
+    goalkeeper: EventPlayerSummary | None
+    linked_event_id: str | None
+    shot_outcome: ShotOutcome | ShootoutOutcome | None
+    goal_kind: GoalKind | None
+    restart_kind: RestartKind | None
+    shootout_number: int | None
+    card_reason: CardReasonSummaryOut | None
+    reason_note: str | None
+    derived_from_event_id: str | None
     period: EventPeriod | None
     clock_ms: int | None
     minute: int | None
@@ -77,6 +109,31 @@ class MatchEventOut(Schema):
         """Сериализует второго игрока в рамках замены, если таковой имеется."""
         return event.related_player_id
 
+    @staticmethod
+    def resolve_linked_event_id(event) -> str | None:
+        """Сериализует связанное назначение пенальти или другое связанное событие."""
+        return str(event.linked_event_id) if event.linked_event_id else None
+
+    @staticmethod
+    def resolve_card_reason(event) -> dict | None:
+        """Возвращает словарь с кодом, названием и типом карточки, если событие связано с карточкой."""
+        from apps.matches.card_reasons import reason_details
+
+        details = reason_details(event.card_reason)
+        if details is None:
+            return None
+        return {**details, "card_type": event.type if event.type in ("yellow", "red") else None}
+
+    @staticmethod
+    def resolve_reason_note(event) -> str | None:
+        """Возвращает текстовое пояснение к событию, если оно указано."""
+        return event.reason_note or None
+
+    @staticmethod
+    def resolve_derived_from_event_id(event) -> str | None:
+        """Возвращает ID события, из которого было выведено текущее событие, если таковое имеется."""
+        return str(event.derived_from_event_id) if event.derived_from_event_id else None
+
 
 class MatchEventFields(Schema):
     """Общие поля события для одиночной и пакетной отправки."""
@@ -88,6 +145,15 @@ class MatchEventFields(Schema):
     entry_id: int | None = Field(default=None, ge=1)
     entry_player_id: int | None = Field(default=None, ge=1)
     related_entry_player_id: int | None = Field(default=None, ge=1)
+    assistant_entry_player_id: int | None = Field(default=None, ge=1)
+    goalkeeper_entry_player_id: int | None = Field(default=None, ge=1)
+    linked_event_id: UUID | None = None
+    shot_outcome: ShotOutcome | ShootoutOutcome | None = None
+    goal_kind: GoalKind | None = None
+    restart_kind: RestartKind | None = None
+    shootout_number: int | None = Field(default=None, ge=1, le=50)
+    reason_code: str | None = Field(default=None, max_length=64)
+    reason_note: str | None = Field(default=None, max_length=500)
     period: EventPeriod | None = None
     clock_ms: int | None = Field(default=None, ge=0, le=7_200_000)
     minute: int | None = Field(default=None, ge=0)
@@ -114,6 +180,7 @@ class MatchEventAppendOut(Schema):
     """Созданное событие и счёт матча после его обработки."""
 
     event: MatchEventOut
+    generated_events: list[MatchEventOut] = Field(default_factory=list)
     home_score: int | None
     away_score: int | None
     last_seq: int
@@ -141,8 +208,14 @@ class ProtocolEventReplacementIn(Schema):
     """Поля нового события для замены при исправлении протокола."""
 
     type: Literal[
-        "goal",
+        "shot",
         "own_goal",
+        "penalty_awarded",
+        "shootout_kick",
+        "foul",
+        "offside",
+        "restart",
+        "injury",
         "yellow",
         "red",
         "sub",
@@ -155,7 +228,16 @@ class ProtocolEventReplacementIn(Schema):
     ]
     entry_id: int | None = Field(default=None, ge=1)
     entry_player_id: int | None = Field(default=None, ge=1)
+    reason_code: str | None = Field(default=None, max_length=64)
+    reason_note: str | None = Field(default=None, max_length=500)
     related_entry_player_id: int | None = Field(default=None, ge=1)
+    assistant_entry_player_id: int | None = Field(default=None, ge=1)
+    goalkeeper_entry_player_id: int | None = Field(default=None, ge=1)
+    linked_event_id: UUID | None = None
+    shot_outcome: ShotOutcome | ShootoutOutcome | None = None
+    goal_kind: GoalKind | None = None
+    restart_kind: RestartKind | None = None
+    shootout_number: int | None = Field(default=None, ge=1, le=50)
     period: EventPeriod | None = None
     clock_ms: int | None = Field(default=None, ge=0, le=7_200_000)
     minute: int | None = Field(default=None, ge=0)
@@ -177,6 +259,7 @@ class ProtocolCorrectionOut(Schema):
     match_id: int
     voided_event_id: str
     replacement_event: MatchEventOut | None
+    generated_events: list[MatchEventOut] = Field(default_factory=list)
     home_score: int
     away_score: int
     status: MatchStatus
