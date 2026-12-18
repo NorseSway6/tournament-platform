@@ -18,7 +18,8 @@ from apps.matches.card_reasons import (
     YELLOW_REASONS,
     is_reason_enabled,
 )
-from apps.matches.models import Match, MatchEvent, MatchLineup
+from apps.matches.models import Match, MatchEvent
+from apps.matches.services.lineups import is_match_player_eligible
 from apps.teams.models import EntryPlayer
 
 # Срок жизни аренды матча и поля строки Match, в которых она хранится.
@@ -259,6 +260,22 @@ def validate_match_event(match: Match, event_data: dict[str, Any]) -> MatchEvent
                 "goalkeeper_entry_player_id must belong to the opposing team"
             )
 
+    player_references = [
+        (entry_id, player_id),
+        (entry_id, related_player_id),
+        (entry_id, assistant_id),
+    ]
+    if goalkeeper_id is not None:
+        opponent_entry_id = next(iter(participant_ids - {entry_id}), None)
+        player_references.append((opponent_entry_id, goalkeeper_id))
+    if any(
+        referenced_player_id is not None
+        and referenced_entry_id is not None
+        and not is_match_player_eligible(match.id, referenced_entry_id, referenced_player_id)
+        for referenced_entry_id, referenced_player_id in player_references
+    ):
+        raise DomainValidationError("Player must be included in the match lineup or active roster")
+
     if event_type == MatchEvent.Type.SHOT:
         if shot_outcome not in MatchEvent.ShotOutcome.values:
             raise DomainValidationError("shot_outcome is required for shot events")
@@ -388,6 +405,8 @@ def validate_card_event(
 ) -> None:
     """Проверяет причину, связанную с карточкой, временной контекст и факт удаления."""
     event_type = event_data["type"]
+    entry_id = event_data.get("entry_id")
+    player_id = event_data.get("entry_player_id")
     reason_code = event_data.get("reason_code")
     reason_note = (event_data.get("reason_note") or "").strip()
     event_data["reason_note"] = reason_note
@@ -415,20 +434,6 @@ def validate_card_event(
         raise DomainValidationError("reason_note is required for the other reason")
     if reason_code != "other" and reason_note:
         raise DomainValidationError("reason_note is only valid for the other reason")
-
-    entry_id = event_data["entry_id"]
-    player_id = event_data["entry_player_id"]
-    lineup = MatchLineup.objects.filter(match=match, entry_id=entry_id).first()
-    if lineup is None:
-        eligible_player = EntryPlayer.objects.filter(
-            pk=player_id,
-            entry_id=entry_id,
-            status=EntryPlayer.Status.ACTIVE,
-        ).exists()
-    else:
-        eligible_player = lineup.players.filter(entry_player_id=player_id).exists()
-    if not eligible_player:
-        raise DomainValidationError("Player must be included in the match lineup or active roster")
 
     ignored = ignored_event_ids or set()
     voided_ids = _voided_event_ids(match) | ignored

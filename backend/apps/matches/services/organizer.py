@@ -18,11 +18,11 @@ from apps.matches.models import (
     Match,
     MatchEvent,
     MatchLineup,
-    MatchLineupPlayer,
     MatchOfficial,
     ProtocolCorrectionAudit,
     Venue,
 )
+from apps.matches.services.lineups import APPLIED_LINEUP_STATUSES
 from apps.matches.services.protocol import (
     LEASE_FIELDS,
     calculate_match_score,
@@ -137,7 +137,7 @@ def _player_display_name(player) -> str:
 
 
 def _judge_player_payload(
-    entry_player, *, number: int, is_starter: bool, role: str
+    entry_player, *, number: int, is_starter: bool | None, role: str | None
 ) -> dict[str, Any]:
     """Формирует игрока состава в едином формате для заявки и ростера."""
     return {
@@ -170,7 +170,10 @@ def get_match_lineups_for_judge(match_id: int) -> dict[str, Any]:
         if entry is None:
             continue
         lineup = lineups.get(entry.id)
-        if lineup is not None:
+        applied_lineup = (
+            lineup if lineup is not None and lineup.status in APPLIED_LINEUP_STATUSES else None
+        )
+        if applied_lineup is not None:
             players = [
                 _judge_player_payload(
                     slot.entry_player,
@@ -178,15 +181,15 @@ def get_match_lineups_for_judge(match_id: int) -> dict[str, Any]:
                     is_starter=slot.is_starter,
                     role=slot.role,
                 )
-                for slot in lineup.players.all().order_by("number_snapshot", "id")
+                for slot in applied_lineup.players.all().order_by("number_snapshot", "id")
             ]
         else:
             players = [
                 _judge_player_payload(
                     entry_player,
                     number=entry_player.number,
-                    is_starter=False,
-                    role=MatchLineupPlayer.Role.PLAYER,
+                    is_starter=None,
+                    role=None,
                 )
                 for entry_player in EntryPlayer.objects.filter(
                     entry=entry, status=EntryPlayer.Status.ACTIVE

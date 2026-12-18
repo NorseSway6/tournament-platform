@@ -48,14 +48,14 @@ class MatchLineupOut(Schema):
 
 
 class JudgeLineupPlayerOut(Schema):
-    """Публичные данные игрока в заявке на матч."""
+    """Игрок отправленной заявки или fallback-ростера для протокола."""
 
     entry_player_id: int
     player_id: int
     name: str
     number: int
-    is_starter: bool
-    role: LineupPlayerRole
+    is_starter: bool | None
+    role: LineupPlayerRole | None
 
 
 class JudgeLineupOut(Schema):
