@@ -5,7 +5,7 @@ from django.db.models import Exists, F, Max, OuterRef, Prefetch, Q, QuerySet
 from django.utils import timezone as django_timezone
 
 from apps.matches.access import can_view_match
-from apps.matches.models import Match, MatchEvent
+from apps.matches.models import Match, MatchEvent, MatchLineup, MatchLineupPlayer
 from apps.teams.models import TournamentEntry
 from apps.tournaments.models import Tournament
 from apps.tournaments.selectors import PUBLIC_STATUSES
@@ -153,7 +153,18 @@ def _with_events(queryset: QuerySet[Match]) -> QuerySet[Match]:
         )
         .order_by("seq")
     )
-    return queryset.prefetch_related(Prefetch("events", queryset=events, to_attr="public_events"))
+    public_lineup_players = MatchLineupPlayer.objects.select_related(
+        "entry_player__player"
+    ).order_by("number_snapshot", "id")
+    public_lineups = MatchLineup.objects.filter(
+        status=MatchLineup.Status.ACCEPTED
+    ).prefetch_related(
+        Prefetch("players", queryset=public_lineup_players, to_attr="public_players")
+    )
+    return queryset.prefetch_related(
+        Prefetch("events", queryset=events, to_attr="public_events"),
+        Prefetch("lineups", queryset=public_lineups, to_attr="public_lineups"),
+    )
 
 
 def get_public_match(match_id: int) -> Match | None:
