@@ -16,6 +16,7 @@ from apps.matches.schemas.types import (
     ShootoutOutcome,
     ShotOutcome,
 )
+from apps.teams.services.photos import public_player_photo_url
 
 
 class CardReasonSummaryOut(Schema):
@@ -42,6 +43,7 @@ class EventPlayerSummary(Schema):
     player_id: int
     name: str
     number: int
+    photo_url: str | None
 
     @staticmethod
     def resolve_entry_player_id(entry_player) -> int:
@@ -55,6 +57,10 @@ class EventPlayerSummary(Schema):
         return " ".join(
             part for part in (player.last_name, player.first_name, player.middle_name) if part
         )
+
+    @staticmethod
+    def resolve_photo_url(entry_player) -> str | None:
+        return public_player_photo_url(entry_player.player)
 
 
 class MatchEventOut(Schema):

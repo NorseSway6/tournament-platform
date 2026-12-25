@@ -43,6 +43,7 @@ class PublicRosterPlayerOut(Schema):
     last_name: str
     middle_name: str
     number: int
+    photo_url: str | None
 
     @staticmethod
     def resolve_id(entry_player) -> int:
@@ -63,6 +64,12 @@ class PublicRosterPlayerOut(Schema):
     @staticmethod
     def resolve_number(entry_player) -> int:
         return entry_player.number
+
+    @staticmethod
+    def resolve_photo_url(entry_player) -> str | None:
+        from apps.teams.services.photos import public_player_photo_url
+
+        return public_player_photo_url(entry_player.player)
 
 
 class TeamTournamentMembership(TournamentMembership):
@@ -145,6 +152,7 @@ class PlayerOut(Schema):
     last_name: str
     middle_name: str
     full_name: str
+    photo_url: str | None
     entries: list[PlayerEntryOut]
 
     @staticmethod
@@ -153,6 +161,12 @@ class PlayerOut(Schema):
         return " ".join(
             part for part in (player.last_name, player.first_name, player.middle_name) if part
         )
+
+    @staticmethod
+    def resolve_photo_url(player) -> str | None:
+        from apps.teams.services.photos import public_player_photo_url
+
+        return public_player_photo_url(player)
 
     @staticmethod
     def resolve_entries(player) -> list:
@@ -173,12 +187,19 @@ class PublicSearchPlayerOut(Schema):
 
     id: int
     full_name: str
+    photo_url: str | None
 
     @staticmethod
     def resolve_full_name(player) -> str:
         return " ".join(
             part for part in (player.last_name, player.first_name, player.middle_name) if part
         )
+
+    @staticmethod
+    def resolve_photo_url(player) -> str | None:
+        from apps.teams.services.photos import public_player_photo_url
+
+        return public_player_photo_url(player)
 
 
 class PublicSearchOut(Schema):

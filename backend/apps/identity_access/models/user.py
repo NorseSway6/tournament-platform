@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
@@ -10,6 +12,12 @@ phone_validator = RegexValidator(
 )
 
 
+def user_avatar_upload_to(instance, filename: str) -> str:
+    """Сохраняет аватары под непредсказуемыми именами без исходных имён файлов."""
+    suffix = filename.rsplit(".", 1)[-1].lower()
+    return f"avatars/users/{uuid4().hex}.{suffix}"
+
+
 class User(AbstractUser):
     email = models.EmailField(unique=True, null=True, blank=True)
     phone = models.CharField(
@@ -18,6 +26,7 @@ class User(AbstractUser):
     telegram_id = models.BigIntegerField(unique=True, null=True, blank=True)
     telegram_username = models.CharField(max_length=64, blank=True)
     display_name = models.CharField(max_length=150, blank=True)
+    avatar = models.ImageField(upload_to=user_avatar_upload_to, null=True, blank=True)
     is_platform_admin = models.BooleanField(default=False)
 
     class Meta:

@@ -1,5 +1,6 @@
 from django.http import HttpRequest
-from ninja import Router
+from ninja import File, Router, UploadedFile
+from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
 from apps.identity_access.api.dependencies import (
@@ -12,7 +13,7 @@ from apps.identity_access.schemas.auth import (
     AuthTokenPairOut,
     RefreshTokenIn,
 )
-from apps.identity_access.schemas.profile import MeOut
+from apps.identity_access.schemas.profile import MeOut, ProfilePhotoOut
 from apps.identity_access.services import (
     create_token_pair,
     create_user,
@@ -21,6 +22,7 @@ from apps.identity_access.services import (
     revoke_refresh_token,
 )
 from apps.role_assignment import get_me as get_user_context
+from apps.role_assignment import set_profile_photo
 
 router = Router(tags=["Identity"])
 
@@ -56,3 +58,20 @@ def logout(request: HttpRequest, payload: RefreshTokenIn):
 def get_me(request: HttpRequest):
     """Возвращает профиль и контексты ролей владельца access-токена."""
     return get_user_context(request_user_id(request))
+
+
+@router.put("/me/avatar", response=api_response(ProfilePhotoOut), auth=access_token_auth)
+def put_profile_photo(request: HttpRequest, file: UploadedFile = File(...)):
+    """Загружает фото текущего аккаунта или связанного с ним игрока."""
+    try:
+        photo_url = set_profile_photo(request.auth, file)
+    except ValueError as error:
+        raise HttpError(400, str(error)) from error
+    return {"photo_url": photo_url}
+
+
+@router.delete("/me/avatar", response=api_response({204: None}), auth=access_token_auth)
+def delete_profile_photo(request: HttpRequest):
+    """Удаляет фото текущего аккаунта или связанного с ним игрока."""
+    set_profile_photo(request.auth, None)
+    return 204, None

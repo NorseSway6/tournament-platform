@@ -3,6 +3,8 @@ from typing import Literal
 
 from ninja import Schema
 
+from apps.common.schemas import PhotoUrlOut
+
 
 class MeProfileOut(Schema):
     """Публичные поля профиля для интерфейса пользователя."""
@@ -12,6 +14,11 @@ class MeProfileOut(Schema):
     display_name: str
     first_name: str
     last_name: str
+    avatar_url: str | None
+
+
+class ProfilePhotoOut(PhotoUrlOut):
+    """Результат изменения фото текущего профиля."""
 
 
 class MeEntryContextOut(Schema):

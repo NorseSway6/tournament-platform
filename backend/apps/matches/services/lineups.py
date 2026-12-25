@@ -8,6 +8,7 @@ from apps.common.errors import (
 )
 from apps.matches.models import Match, MatchLineup, MatchLineupPlayer
 from apps.teams.models import EntryPlayer, TournamentEntry
+from apps.teams.services.photos import public_player_photo_url
 
 APPLIED_LINEUP_STATUSES = (MatchLineup.Status.SUBMITTED, MatchLineup.Status.ACCEPTED)
 
@@ -108,6 +109,7 @@ def _lineup_payload(match: Match, entry: TournamentEntry, lineup: MatchLineup | 
                 "is_starter": slot.is_starter if slot else False,
                 "role": slot.role if slot else MatchLineupPlayer.Role.PLAYER,
                 "selected": slot is not None,
+                "photo_url": public_player_photo_url(entry_player.player),
             }
         )
     return {

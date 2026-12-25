@@ -33,6 +33,7 @@ from apps.matches.services.protocol import (
     void_linked_penalty_shots,
 )
 from apps.teams.models import EntryPlayer, TournamentEntry
+from apps.teams.services.photos import public_player_photo_url
 from apps.tournaments.models import Group, Round, Stage, Tournament
 
 
@@ -147,6 +148,7 @@ def _judge_player_payload(
         "number": number,
         "is_starter": is_starter,
         "role": role,
+        "photo_url": public_player_photo_url(entry_player.player),
     }
 
 

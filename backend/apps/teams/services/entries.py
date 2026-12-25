@@ -8,6 +8,7 @@ from apps.common.errors import (
     NotFoundError,
 )
 from apps.teams.models import EntryPlayer, Player, Team, TournamentEntry
+from apps.teams.services.photos import public_player_photo_url
 from apps.tournaments.models import Tournament
 
 
@@ -33,6 +34,7 @@ def get_captain_entry_players(captain_id: int, entry_id: int) -> dict:
                 "birth_date": item.player.birth_date,
                 "number": item.number,
                 "status": item.status,
+                "photo_url": public_player_photo_url(item.player),
             }
             for item in players
         ],
@@ -188,6 +190,7 @@ def update_captain_entry_players(captain_id: int, entry_id: int, players: list[d
                     "birth_date": membership.player.birth_date,
                     "number": membership.number,
                     "status": membership.status,
+                    "photo_url": public_player_photo_url(membership.player),
                 }
                 for membership in updated
             ],

@@ -1,8 +1,10 @@
 from django.http import HttpRequest
-from ninja import Query, Router
+from ninja import File, Query, Router, UploadedFile
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
+from apps.common.cache import cache_public_result
+from apps.common.schemas import PhotoUrlOut
 from apps.identity_access.api.dependencies import access_token_auth, request_user_id
 from apps.teams.access import captain_auth
 from apps.teams.api.entries import router as entries_router
@@ -34,6 +36,7 @@ from apps.teams.services.entries import (
     update_captain_entry_players,
 )
 from apps.teams.services.organizer import decide_organizer_entry
+from apps.teams.services.photos import update_captain_player_photo
 from apps.tournaments.access import tournament_organizer_auth as organizer_auth
 
 router = Router(tags=["Teams and players"])
@@ -43,6 +46,7 @@ organizer_router = Router(tags=["Organizer — entries"], auth=organizer_auth)
 
 
 @router.get("/search", response=api_response(PublicSearchOut), tags=["Public search"])
+@cache_public_result(300)
 def search_public_teams_and_players(
     request: HttpRequest,
     q: str = Query(..., min_length=1, max_length=100),
@@ -52,6 +56,7 @@ def search_public_teams_and_players(
 
 
 @router.get("/teams/{team_id}", response=api_response(TeamOut))
+@cache_public_result(300)
 def get_team(request: HttpRequest, team_id: int):
     """Отдаёт публичную карточку команды"""
     team = public_team(team_id)
@@ -61,12 +66,48 @@ def get_team(request: HttpRequest, team_id: int):
 
 
 @router.get("/players/{player_id}", response=api_response(PlayerOut))
+@cache_public_result(300)
 def get_player(request: HttpRequest, player_id: int):
     """Отдаёт публичную карточку игрока"""
     player = public_player(player_id)
     if player is None:
         raise HttpError(404, "Player not found")
     return player
+
+
+@captain_router.put(
+    "/entries/{entry_id}/players/{entry_player_id}/photo",
+    response=api_response(PhotoUrlOut),
+)
+def put_entry_player_photo(
+    request: HttpRequest,
+    entry_id: int,
+    entry_player_id: int,
+    file: UploadedFile = File(...),
+):
+    """Загружает фото игрока без связанного аккаунта в заявке капитана."""
+    try:
+        photo_url = update_captain_player_photo(
+            request_user_id(request), entry_id, entry_player_id, file
+        )
+    except ValueError as error:
+        raise HttpError(400, str(error)) from error
+    except PermissionError as error:
+        raise HttpError(403, str(error)) from error
+    return {"photo_url": photo_url}
+
+
+@captain_router.delete(
+    "/entries/{entry_id}/players/{entry_player_id}/photo",
+    response=api_response({204: None}),
+)
+def delete_entry_player_photo(request: HttpRequest, entry_id: int, entry_player_id: int):
+    """Удаляет фото игрока без связанного аккаунта в заявке капитана."""
+    try:
+        update_captain_player_photo(request_user_id(request), entry_id, entry_player_id, None)
+    except PermissionError as error:
+        raise HttpError(403, str(error)) from error
+    return 204, None
 
 
 @router.patch(

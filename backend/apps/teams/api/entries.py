@@ -3,6 +3,7 @@ from ninja import Router
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
+from apps.common.cache import cache_public_result
 from apps.identity_access.api.dependencies import request_user_id
 from apps.teams.access import captain_auth
 from apps.teams.schemas.captain import CaptainEntryOut, EntryCreateIn
@@ -14,6 +15,7 @@ router = Router(tags=["Tournament entries"])
 
 
 @router.get("/tournaments/{tournament_id}/entries", response=api_response(PublicParticipantsOut))
+@cache_public_result(300)
 def tournament_participants(request: HttpRequest, tournament_id: int):
     """Возвращает принятые команды турнира, доступного для публичного просмотра."""
     tournament = get_public_tournament(tournament_id)
