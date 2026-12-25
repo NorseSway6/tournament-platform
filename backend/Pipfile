@@ -21,3 +21,5 @@ pillow = "==11.2.1"
 [dev-packages]
 ruff = "0.17.1"
 pre-commit = "4.7.0"
+pytest = "*"
+pytest-django = "*"

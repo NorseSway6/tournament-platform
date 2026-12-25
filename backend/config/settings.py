@@ -26,6 +26,10 @@ INSTALLED_APPS = [
     "apps.standings_stats.apps.StandingsStatsConfig",
     "apps.teams.apps.TeamsConfig",
     "apps.matches.apps.MatchesConfig",
+    "apps.registrations.apps.RegistrationsConfig",
+    "apps.schedule.apps.ScheduleConfig",
+    "apps.audit.apps.AuditConfig",
+    "devtools.apps.DevtoolsConfig",
 ]
 
 MIDDLEWARE = [
@@ -106,7 +110,7 @@ CACHES = {
 
 # Silo хранит закрытые изображения через совместимый S3 API.
 STORAGES = {
-    "default": {"BACKEND": "apps.common.storage.MinioPrivateStorage"},
+    "default": {"BACKEND": "apps.media_assets.infrastructure.adapters.storage.MinioPrivateStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
 AWS_ACCESS_KEY_ID = os.getenv("MINIO_ROOT_USER")

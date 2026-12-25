@@ -28,7 +28,7 @@ ignore = [
 ]
 
 [lint.isort]
-known-first-party = ["apps", "config"]
+known-first-party = ["apps", "bootstrap", "config", "devtools"]
 
 [lint.flake8-bugbear]
 extend-immutable-calls = [
