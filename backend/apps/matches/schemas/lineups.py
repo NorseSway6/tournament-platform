@@ -34,6 +34,7 @@ class LineupPlayerOut(Schema):
     is_starter: bool
     role: LineupPlayerRole
     selected: bool
+    photo_url: str | None
 
 
 class MatchLineupOut(Schema):
@@ -56,6 +57,7 @@ class JudgeLineupPlayerOut(Schema):
     number: int
     is_starter: bool | None
     role: LineupPlayerRole | None
+    photo_url: str | None
 
 
 class JudgeLineupOut(Schema):

@@ -3,6 +3,7 @@ from ninja import Router
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
+from apps.common.cache import cache_public_result
 from apps.identity_access.api.dependencies import (
     access_token_auth,
     request_user_id,
@@ -38,6 +39,7 @@ public_router = Router(tags=["Organizations"])
 
 
 @public_router.get("/{slug}", response=api_response(OrganizationOut))
+@cache_public_result(300)
 def organization_by_slug(request: HttpRequest, slug: str):
     """Возвращает публичную страницу организации по slug."""
     organization = get_organization_by_slug(slug)

@@ -5,6 +5,7 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
+from apps.common.cache import cache_public_result
 from apps.common.pagination import paginate
 from apps.standings_stats.services import calculate_tournament_standings
 from apps.tournaments.schemas.public import TournamentListResponse, TournamentOut
@@ -17,6 +18,7 @@ PublicTournamentStatus = Literal["registration", "ongoing", "finished"]
 
 
 @public_router.get("", response=api_response(TournamentListResponse))
+@cache_public_result(300)
 def list_tournaments(
     request: HttpRequest,
     page: int = Query(1, ge=1),
@@ -31,6 +33,7 @@ def list_tournaments(
 
 
 @public_router.get("/{tournament_id}", response=api_response(TournamentOut))
+@cache_public_result(300)
 def get_tournament(request: HttpRequest, tournament_id: int):
     """Возвращает публичную карточку турнира"""
     tournament = get_public_tournament(tournament_id)

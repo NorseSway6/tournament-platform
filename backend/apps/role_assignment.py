@@ -1,3 +1,4 @@
+from django.core.files.uploadedfile import UploadedFile
 from django.db.models import Prefetch, Q
 
 from apps.identity_access.models import User
@@ -6,12 +7,17 @@ from apps.matches.models import Match
 from apps.matches.services.protocol import judge_match_ids
 from apps.organizations.models import Organization, OrganizationMember
 from apps.teams.models import Team, TournamentEntry
+from apps.teams.services import photos
 from apps.tournaments.models import Tournament, TournamentMember
 
 
 def get_me(user_id: int) -> dict:
     """Формирует контексты ролей для аутентифицированного пользователя."""
-    user = User.objects.get(pk=user_id)
+    user = User.objects.select_related("player_profile").get(pk=user_id)
+    if hasattr(user, "player_profile"):
+        profile_photo_url = photos.public_player_photo_url(user.player_profile)
+    else:
+        profile_photo_url = user.avatar.url if user.avatar else None
     is_admin = user.is_superuser or user.is_platform_admin
 
     teams = []
@@ -112,7 +118,10 @@ def get_me(user_id: int) -> dict:
 
     return {
         "authenticated": True,
-        "profile": get_me_profile(user_id),
+        "profile": {
+            **get_me_profile(user_id),
+            "avatar_url": profile_photo_url,
+        },
         "roles": {
             "captain": {"enabled": bool(teams), "teams": teams},
             "organizer": {
@@ -123,3 +132,8 @@ def get_me(user_id: int) -> dict:
             "admin": {"enabled": is_admin},
         },
     }
+
+
+def set_profile_photo(user: User, upload: UploadedFile | None) -> str | None:
+    """Обновляет фото аккаунта или связанного с ним игрока."""
+    return photos.set_user_profile_photo(user, upload)

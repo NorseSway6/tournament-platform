@@ -102,6 +102,7 @@ class EntryPlayerOut(Schema):
     birth_date: date | None
     number: int
     status: EntryPlayerStatus
+    photo_url: str | None
 
 
 class EntryPlayersOut(Schema):

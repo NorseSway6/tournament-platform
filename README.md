@@ -42,22 +42,27 @@
   подборка матчей «сегодня» с учётом часового пояса. Карточка команды содержит
   активных игроков отдельно для каждой принятой заявки в публичный турнир.
   Детали публичного матча показывают составы команд только после принятия
-  заявки на состав организатором.
+  заявки на состав организатором. Публичные карточки игроков и составы могут
+  содержать ссылку на фото игрока.
+- **Кэш и изображения.** Redis кэширует публичный поиск и относительно стабильные
+  публичные карточки на срок до 5 минут. Фото пользователей и игроков хранятся в
+  приватном Silo bucket через совместимый S3 API; API отдаёт подписанные ссылки
+  со сроком 24 часа.
 - **Интерфейс.** Публичные страницы турниров, матчей и команд, кабинеты
   организатора, капитана и судьи, протокол матча и автообновление счёта.
 
 ## Стек
 
-| Слой           | Технологии                                   |
-| -------------- | -------------------------------------------- |
-| Языки          | Python 3.12, TypeScript                      |
-| Backend        | Django 5.1, Django Ninja 1.7                 |
-| Frontend       | React 19, Vite, TanStack Query, React Router |
-| Стили          | Обычный CSS, шрифт Inter, UI-кит из Figma    |
-| Среда frontend | Node.js 20+, npm                             |
-| База данных    | PostgreSQL 17                                |
-| Инфраструктура | Docker, Docker Compose                       |
-| Качество кода  | Ruff, pre-commit, `tsc`                      |
+| Слой           | Технологии                                    |
+| -------------- | --------------------------------------------- |
+| Языки          | Python 3.12, TypeScript                       |
+| Backend        | Django 5.1, Django Ninja 1.7                  |
+| Frontend       | React 19, Vite, TanStack Query, React Router  |
+| Стили          | Обычный CSS, шрифт Inter, UI-кит из Figma     |
+| Среда frontend | Node.js 20+, npm                              |
+| База данных    | PostgreSQL 17                                 |
+| Инфраструктура | Docker Compose, PostgreSQL 17, Redis 7, Silo (S3-compatible) |
+| Качество кода  | Ruff, pre-commit, `tsc`                       |
 
 Зависимости Python зафиксированы в `backend/Pipfile` и `backend/Pipfile.lock`,
 frontend — в `frontend/package.json` и `frontend/package-lock.json`.
@@ -252,26 +257,36 @@ API возвращает суммы зарегистрированных соб�
 - Swagger UI: `http://localhost:8000/api/v1/docs`
 - OpenAPI JSON: `http://localhost:8000/api/v1/openapi.json`
 - Админка: `http://localhost:8000/admin/`
+- Silo S3 API: `http://localhost:9000`
+- Silo console: `http://localhost:9001`
 
-Остановить приложение: `make down`, повторно запустить: `make up`. Полностью удалить данные вместе с томом
-PostgreSQL: `docker compose down -v` (необратимо).
+Остановить приложение: `make down`, повторно запустить: `make up`. Полностью
+удалить данные PostgreSQL и Silo вместе с томами: `docker compose down -v`
+(необратимо).
 
 ## Конфигурация
 
 Настройки читаются из переменных окружения:
 
-| Переменная                    | Назначение                              |
-| ----------------------------- | --------------------------------------- |
-| `DJANGO_SECRET_KEY`           | Секретный ключ Django                   |
-| `DJANGO_DEBUG`                | Режим отладки (`true`/`false`)          |
-| `DJANGO_ALLOWED_HOSTS`        | Разрешённые хосты через запятую         |
-| `DJANGO_CORS_ALLOWED_ORIGINS` | Разрешённые origin для CORS             |
-| `POSTGRES_DB`                 | Имя базы данных                         |
-| `POSTGRES_USER`               | Пользователь PostgreSQL                 |
-| `POSTGRES_PASSWORD`           | Пароль PostgreSQL                       |
-| `POSTGRES_HOST`               | Хост PostgreSQL (в Docker — `postgres`) |
-| `POSTGRES_PORT`               | Порт PostgreSQL                         |
-| `IMAGE_BACKEND`               | Имя Docker-образа backend               |
+| Переменная                    | Назначение                                            |
+| ----------------------------- | ----------------------------------------------------- |
+| `DJANGO_SECRET_KEY`           | Секретный ключ Django                                 |
+| `DJANGO_DEBUG`                | Режим отладки (`true`/`false`)                        |
+| `DJANGO_ALLOWED_HOSTS`        | Разрешённые хосты через запятую                       |
+| `DJANGO_CORS_ALLOWED_ORIGINS` | Разрешённые origin для CORS                           |
+| `POSTGRES_DB`                 | Имя базы данных                                       |
+| `POSTGRES_USER`               | Пользователь PostgreSQL                               |
+| `POSTGRES_PASSWORD`           | Пароль PostgreSQL                                     |
+| `POSTGRES_HOST`               | Хост PostgreSQL (в Docker — `postgres`)               |
+| `POSTGRES_PORT`               | Порт PostgreSQL                                       |
+| `IMAGE_BACKEND`               | Имя Docker-образа backend                             |
+| `REDIS_URL`                   | Адрес Redis (в Compose — `redis://redis:6379/1`)      |
+| `MINIO_ROOT_USER`             | S3 access key для локального Silo                     |
+| `MINIO_ROOT_PASSWORD`         | S3 secret key для локального Silo                     |
+| `MINIO_BUCKET`                | Приватный bucket изображений                          |
+| `MINIO_ENDPOINT_URL`          | Внутренний адрес Silo для backend (`http://silo:9000`) |
+| `MINIO_PUBLIC_ENDPOINT_URL`   | Адрес Silo, доступный браузеру в подписанных ссылках  |
+| `MINIO_REGION`                | Регион S3 API (для локального Silo — `us-east-1`)     |
 
 Значения по умолчанию в `.env.example` предназначены для локальной разработки.
 
@@ -300,6 +315,23 @@ access-токен живёт 15 минут, refresh-токен — 30 дней �
   ]
 }
 ```
+
+### Кэш и фотографии
+
+В Redis на 5 минут кэшируются `GET /search?q=...`, публичные списки и карточки
+турниров, публичная карточка организации, карточки команд и игроков, а также
+список участников публичного турнира. Ключ учитывает путь и query string.
+Матчи, live-данные, таблицы и расчётная статистика не кэшируются. Если Redis
+недоступен, backend читает данные из PostgreSQL без кэша.
+
+Фотографии загружаются multipart/form-data в поле `file`. Принимаются JPEG, PNG
+и WebP размером до 5 МБ; backend проверяет содержимое, нормализует изображение
+до максимального размера 512×512 и удаляет метаданные. Для каждого профиля
+хранится одна актуальная фотография, предыдущий объект Silo удаляется при
+замене или удалении.
+
+Bucket закрытый. Подписанная ссылка действует 24 часа; публичные ответы с ней
+кэшируются максимум 5 минут.
 
 ## Разработка
 

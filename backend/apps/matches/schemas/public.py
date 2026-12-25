@@ -13,6 +13,7 @@ from apps.matches.schemas.common import (
 )
 from apps.matches.schemas.events import MatchEventOut
 from apps.matches.schemas.types import LineupPlayerRole, MatchResultType, MatchStatus
+from apps.teams.services.photos import public_player_photo_url
 
 
 class MatchOut(Schema):
@@ -72,6 +73,7 @@ class PublicMatchLineupPlayerOut(Schema):
     number: int
     is_starter: bool
     role: LineupPlayerRole
+    photo_url: str | None
 
 
 def _public_lineup_players(match, entry_id: int | None) -> list:
@@ -94,6 +96,7 @@ def _public_lineup_players(match, entry_id: int | None) -> list:
             "number": slot.number_snapshot,
             "is_starter": slot.is_starter,
             "role": slot.role,
+            "photo_url": public_player_photo_url(slot.entry_player.player),
         }
         for slot in lineup.public_players
     ]
