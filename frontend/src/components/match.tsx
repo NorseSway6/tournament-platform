@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import type { Match, MatchEvent } from "../api/types";
 import {
@@ -9,6 +10,7 @@ import {
   teamName,
 } from "../lib/format";
 import { MatchStatusBadge, TeamAvatar } from "./ui";
+import { GOAL_KIND_LABEL, PERIOD_LABEL } from "../lib/protocol";
 
 /** Строка матча в списке (как в макете «Расписание»). */
 export function MatchRow({ match, to }: { match: Match; to?: string }) {
@@ -36,10 +38,12 @@ export function MatchRow({ match, to }: { match: Match; to?: string }) {
 export function MatchDayList({
   matches,
   linkFor,
+  actionsFor,
   emptyText = "Матчей нет",
 }: {
   matches: Match[];
   linkFor?: (m: Match) => string;
+  actionsFor?: (m: Match) => React.ReactNode;
   emptyText?: string;
 }) {
   if (!matches.length) return <div className="empty">{emptyText}</div>;
@@ -60,7 +64,10 @@ export function MatchDayList({
           </div>
           <div className="body">
             {items.map((m) => (
-              <MatchRow key={m.id} match={m} to={linkFor?.(m)} />
+              <Fragment key={m.id}>
+                <MatchRow match={m} to={linkFor?.(m)} />
+                {actionsFor?.(m)}
+              </Fragment>
             ))}
           </div>
         </section>
@@ -107,8 +114,14 @@ export function ScoreBanner({ match, topLeft, topRight }: {
 }
 
 export const EVENT_LABEL: Partial<Record<MatchEvent["type"], string>> = {
-  goal: "Гол",
+  shot: "Удар",
   own_goal: "Автогол",
+  penalty_awarded: "Назначен пенальти",
+  shootout_kick: "Удар серии пенальти",
+  foul: "Фол",
+  offside: "Офсайд",
+  restart: "Возобновление со стандарта",
+  injury: "Травма",
   yellow: "Жёлтая карточка",
   red: "Красная карточка",
   sub: "Замена",
@@ -120,8 +133,15 @@ export const EVENT_LABEL: Partial<Record<MatchEvent["type"], string>> = {
   note: "Заметка",
 };
 
-export function EventIcon({ type }: { type: MatchEvent["type"] }) {
-  if (type === "goal" || type === "own_goal") return <span>⚽</span>;
+export function eventLabel(event: MatchEvent) {
+  if (event.type === "shot" && event.shot_outcome === "goal") return "Гол";
+  if (event.type === "red" && event.derived_from_event_id) return "Удаление за вторую жёлтую";
+  return EVENT_LABEL[event.type] ?? event.type;
+}
+
+export function EventIcon({ event }: { event: MatchEvent }) {
+  const { type } = event;
+  if ((type === "shot" && event.shot_outcome === "goal") || type === "own_goal") return <span>⚽</span>;
   if (type === "yellow") return <span className="card-icon yellow" />;
   if (type === "red") return <span className="card-icon red" />;
   if (type === "finish") return <span>🏁</span>;
@@ -170,10 +190,10 @@ export function EventFeed({
         <li key={e.id} className={e.voided ? "voided" : ""}>
           <span className="min">{eventMinute(e)}</span>
           <span className="ico">
-            <EventIcon type={e.type} />
+            <EventIcon event={e} />
           </span>
           <span className="grow">
-            <b>{EVENT_LABEL[e.type] ?? e.type}</b>
+            <b>{eventLabel(e)}</b>
             {e.player && (
               <>
                 {" — "}
@@ -181,8 +201,17 @@ export function EventFeed({
               </>
             )}
             {teamOf(e.entry_id) && <span className="muted"> ({teamOf(e.entry_id)})</span>}
+            <span className="hint" style={{ display: "block" }}>
+              {[
+                e.period ? PERIOD_LABEL[e.period] : null,
+                e.goal_kind ? GOAL_KIND_LABEL[e.goal_kind] : null,
+                e.card_reason?.name,
+                e.reason_note,
+                e.derived_from_event_id ? "Автоматически" : null,
+              ].filter(Boolean).join(" · ")}
+            </span>
           </span>
-          {onDelete && e.type !== "finish" && (
+          {onDelete && e.type !== "finish" && !e.derived_from_event_id && (
             <button
               className="icon-btn"
               title="Удалить событие"

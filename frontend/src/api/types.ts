@@ -18,8 +18,14 @@ export type LineupStatus = "draft" | "submitted" | "accepted" | "rejected";
 export type LineupRole = "player" | "captain";
 export type OfficialRole = "referee" | "assistant_referee" | "fourth_official" | "delegate";
 export type EventType =
-  | "goal"
+  | "shot"
   | "own_goal"
+  | "penalty_awarded"
+  | "shootout_kick"
+  | "foul"
+  | "offside"
+  | "restart"
+  | "injury"
   | "yellow"
   | "red"
   | "sub"
@@ -31,6 +37,18 @@ export type EventType =
   | "void"
   | "review_ok"
   | "note";
+export type ShotOutcome = "goal" | "saved" | "blocked" | "off_target" | "woodwork";
+export type ShootoutOutcome = "scored" | "saved" | "missed" | "woodwork";
+export type GoalKind = "open_play" | "penalty" | "direct_free_kick" | "other_set_piece";
+export type RestartKind = "corner" | "direct_free_kick" | "indirect_free_kick" | "throw_in" | "goal_kick" | "kickoff";
+export interface CardReason {
+  code: string;
+  name: string;
+  card_type: "yellow" | "red";
+}
+export interface CardReasonOption extends CardReason {
+  enabled: boolean;
+}
 export type Period =
   | "first_half"
   | "half_time"
@@ -177,6 +195,16 @@ export interface MatchEvent {
   entry_id: number | null;
   player: { entry_player_id: number; player_id: number; name: string; number: number } | null;
   related_entry_player_id: number | null;
+  assistant: MatchEvent["player"];
+  goalkeeper: MatchEvent["player"];
+  linked_event_id: string | null;
+  shot_outcome: ShotOutcome | ShootoutOutcome | null;
+  goal_kind: GoalKind | null;
+  restart_kind: RestartKind | null;
+  shootout_number: number | null;
+  card_reason: CardReason | null;
+  reason_note: string | null;
+  derived_from_event_id: string | null;
   period: Period | null;
   clock_ms: number | null;
   minute: number | null;
@@ -430,6 +458,7 @@ export interface LineupCheck {
 // ---------- Judge ----------
 export interface JudgeLineups {
   match_id: number;
+  card_reason_options: CardReasonOption[];
   items: {
     entry_id: number;
     team_id: number;
@@ -444,8 +473,8 @@ export interface JudgeLineups {
       player_id: number;
       name: string;
       number: number;
-      is_starter: boolean;
-      role: LineupRole;
+      is_starter: boolean | null;
+      role: LineupRole | null;
     }[];
   }[];
 }
@@ -463,6 +492,15 @@ export interface MatchEventFields {
   entry_id?: number | null;
   entry_player_id?: number | null;
   related_entry_player_id?: number | null;
+  assistant_entry_player_id?: number | null;
+  goalkeeper_entry_player_id?: number | null;
+  linked_event_id?: string | null;
+  shot_outcome?: ShotOutcome | ShootoutOutcome | null;
+  goal_kind?: GoalKind | null;
+  restart_kind?: RestartKind | null;
+  shootout_number?: number | null;
+  reason_code?: string | null;
+  reason_note?: string | null;
   period?: Period | null;
   clock_ms?: number | null;
   minute?: number | null;
@@ -473,6 +511,7 @@ export interface MatchEventFields {
 }
 export interface MatchEventAppendOut {
   event: MatchEvent;
+  generated_events: MatchEvent[];
   home_score: number | null;
   away_score: number | null;
   last_seq: number;
