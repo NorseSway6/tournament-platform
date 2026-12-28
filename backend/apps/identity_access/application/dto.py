@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TypedDict
+from uuid import UUID
 
 
 class EntryContext(TypedDict):
@@ -50,3 +51,26 @@ class Profile:
     last_name: str
     avatar_url: str | None
     is_admin: bool
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    pk: int
+    username: str
+    email: str | None
+    phone: str | None
+    display_name: str
+    is_active: bool
+    is_superuser: bool
+    is_platform_admin: bool
+
+    @property
+    def is_authenticated(self) -> bool:
+        return True
+
+
+@dataclass(frozen=True)
+class SessionView:
+    pk: UUID
+    expires_at: datetime
+    user: AuthenticatedUser

@@ -6,6 +6,7 @@ from apps.identity_access.application.ports.auth import (
     Transaction,
     UserIdentity,
 )
+from apps.identity_access.domain.entities import TokenSession, UserAccount
 from apps.identity_access.domain.policies import (
     ACCESS_TOKEN_TTL_SECONDS,
     REFRESH_TOKEN_TTL,
@@ -64,8 +65,11 @@ class AuthUseCases:
     def refresh(self, refresh_token: str) -> dict:
         with self.transaction():
             session = self.repository.lock_session(token_hash(refresh_token))
-            if session is None or session.expires_at <= self.clock() or not session.user.is_active:
+            if session is None:
                 raise InvalidCredentialsError("Refresh token is invalid or expired")
+            TokenSession(
+                session.pk, session.expires_at, UserAccount(session.user.pk, session.user.is_active)
+            ).require_refreshable(self.clock())
             next_token = self.tokens.new_refresh_token()
             self.repository.rotate_session(session.pk, token_hash(next_token))
             return self._token_pair(session.user, session, next_token)

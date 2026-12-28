@@ -27,11 +27,6 @@ class TournamentSummary(Schema):
     name: str
     timezone: str
 
-    @staticmethod
-    def resolve_timezone(tournament) -> str:
-        """Возвращает часовой пояс, настроенный для организации, проводящей турнир."""
-        return tournament.organization.timezone
-
 
 class MatchStageSummary(Schema):
     """Этап турнира, к которому относится матч."""

@@ -2,7 +2,11 @@ from django.http import HttpRequest
 from ninja import Router
 
 from apps.common.api_errors import api_response
-from apps.matches.presentation.api.access import organizer_auth, require_organizer_match
+from apps.identity_access.presentation.api.dependencies import actor_context
+from apps.matches.presentation.api.access import (
+    organizer_auth,
+    require_organizer_match,
+)
 from apps.matches.presentation.api.schemas.organizer import OrganizerMatchOut
 from apps.organizations.presentation.api.access import require_organizer_organization
 from apps.schedule.presentation.api.schemas import (
@@ -10,30 +14,14 @@ from apps.schedule.presentation.api.schemas import (
     MatchOfficialsIn,
     MatchOfficialsOut,
     MatchSchedulePatchIn,
-    OrganizerMatchCreateIn,
     VenueListOut,
     VenueOut,
     VenuePatchIn,
     VenueWriteIn,
 )
-from apps.tournaments.presentation.api.access import require_organizer_tournament
-from bootstrap.container import matches_operations, schedule_operations
+from bootstrap.container import match_commands, schedule_operations
 
 organizer_router = Router(tags=["Organizer — matches"], auth=organizer_auth)
-
-
-@organizer_router.post(
-    "/tournaments/{tournament_id}/matches",
-    response=api_response({201: OrganizerMatchOut}),
-    operation_id="apps_matches_api_routes_organizer_organizer_match_create",
-)
-def organizer_match_create(
-    request: HttpRequest, tournament_id: int, payload: OrganizerMatchCreateIn
-):
-    """Создаёт матч в этапе турнира организации-организатора."""
-    require_organizer_tournament(request, tournament_id)
-    match = schedule_operations.create_organizer_match(tournament_id, payload.model_dump())
-    return 201, match
 
 
 @organizer_router.patch(
@@ -56,8 +44,7 @@ def organizer_match_reschedule(request: HttpRequest, match_id: int, payload: Mat
 )
 def organizer_match_postpone(request: HttpRequest, match_id: int):
     """Переводит запланированный матч в статус отложенного."""
-    require_organizer_match(request, match_id)
-    return matches_operations.postpone_organizer_match(match_id)
+    return match_commands.postpone(actor_context(request), match_id)
 
 
 @organizer_router.put(

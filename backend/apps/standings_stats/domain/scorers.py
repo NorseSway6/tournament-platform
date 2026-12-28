@@ -1,3 +1,10 @@
+from typing import Protocol
+
+
+class ScorerCalculator(Protocol):
+    def __call__(self, rows: list[dict]) -> list[dict]: ...
+
+
 def aggregate_scorers(rows: list[dict]) -> list[dict]:
     scorers: dict[int, dict] = {}
     for row in rows:

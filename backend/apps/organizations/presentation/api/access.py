@@ -1,9 +1,8 @@
 from django.http import HttpRequest
-from ninja.errors import HttpError
 
 from apps.identity_access.domain.access import is_platform_admin as is_platform_admin
-from apps.identity_access.presentation.api.dependencies import AccessTokenAuth
-from bootstrap.container import is_organization_organizer, organization_exists
+from apps.identity_access.presentation.api.dependencies import AccessTokenAuth, actor_context
+from bootstrap.container import is_organization_organizer, organization_access
 
 
 def _has_organization_role(request: HttpRequest, user) -> bool:
@@ -19,14 +18,7 @@ organization_organizer_auth = AccessTokenAuth(
 
 def require_organizer_organization(request: HttpRequest, organization_id: int) -> None:
     """Проверяет область действия организации на предмет настроек и ресурсов уровня организации."""
-    user = request.auth
-    if is_platform_admin(user):
-        return
-    if is_organization_organizer(user, organization_id):
-        return
-    if not organization_exists(organization_id):
-        raise HttpError(404, "Organization not found")
-    raise HttpError(403, "Organizer access to this organization is required")
+    organization_access.require(actor_context(request), organization_id)
 
 
 def require_organizer_organization_access(request: HttpRequest, organization_id: int) -> None:

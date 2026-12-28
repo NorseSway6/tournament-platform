@@ -1,14 +1,12 @@
 from django.http import HttpRequest
-from ninja.errors import HttpError
 
-from apps.identity_access.presentation.api.dependencies import AccessTokenAuth
+from apps.identity_access.presentation.api.dependencies import AccessTokenAuth, actor_context
 from apps.organizations.presentation.api.access import is_platform_admin
 from apps.tournaments.presentation.api.access import (
-    has_tournament_access,
     tournament_organizer_auth,
 )
 from bootstrap.container import can_view_match as can_view_match
-from bootstrap.container import is_match_official, match_by_id
+from bootstrap.container import is_match_official, match_access
 
 
 def _has_judge_role(request: HttpRequest, user) -> bool:
@@ -24,34 +22,12 @@ organizer_auth = tournament_organizer_auth
 
 
 def require_judge_match(request: HttpRequest, match_id: int) -> None:
-    """Требуется официальное назначение на запрашиваемый матч."""
-    match = match_by_id(match_id)
-    if match is None:
-        raise HttpError(404, "Match not found")
-    if is_platform_admin(request.auth) or is_match_official(request.auth, match_id):
-        return
-    raise HttpError(403, "Judge assignment to this match is required")
+    match_access.require_judge(actor_context(request), match_id)
 
 
 def require_lease_takeover(request: HttpRequest, match_id: int) -> None:
-    """Перехват управления разрешён только главному судье или организатору турнира."""
-    match = match_by_id(match_id)
-    if match is None:
-        raise HttpError(404, "Match not found")
-    if has_tournament_access(request.auth, match.tournament):
-        return
-    if is_match_official(request.auth, match_id, referee_only=True):
-        return
-    raise HttpError(
-        403,
-        "Only the main referee or a tournament organizer can take over the lease",
-    )
+    match_access.require_takeover(actor_context(request), match_id)
 
 
 def require_organizer_match(request: HttpRequest, match_id: int) -> None:
-    """Проверяет разрешение организатора, унаследованное от турнира, к которому относится матч."""
-    match = match_by_id(match_id)
-    if match is None:
-        raise HttpError(404, "Match not found")
-    if not has_tournament_access(request.auth, match.tournament):
-        raise HttpError(403, "Organizer access to this match is required")
+    match_access.require_organizer(actor_context(request), match_id)

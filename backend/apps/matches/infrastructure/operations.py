@@ -1,10 +1,11 @@
 """Django-реализация публичных операций модуля."""
 
-from functools import partial
-
-from apps.audit.application.public import CorrectionWriter
+from apps.matches.application.dto import MatchCard, MatchDetail, MatchIdentity, MatchPage
 from apps.matches.application.use_cases.append_event import AppendMatchEvent
-from apps.matches.infrastructure.db.selectors import (
+from apps.matches.application.use_cases.correct_event import CorrectMatchEvent
+from apps.matches.application.use_cases.lifecycle import MatchLifecycle
+from apps.matches.infrastructure.db.projections.read import event_view, match_card, match_detail
+from apps.matches.infrastructure.db.queries.matches import (
     assigned_match_ids,
     get_match_event_feed,
     get_match_for_statistics,
@@ -17,50 +18,88 @@ from apps.matches.infrastructure.db.selectors import (
     public_matches,
     public_matches_for_local_date,
 )
-from apps.matches.infrastructure.db.workflows.organizer import (
-    cancel_organizer_match,
-    close_organizer_live_match,
-    correct_organizer_match_event,
-    open_organizer_match_lineups,
-    postpone_organizer_match,
-    set_organizer_match_technical_result,
-)
-from apps.matches.infrastructure.db.workflows.protocol import (
-    acquire_match_lease,
-    append_match_events,
-    confirm_match,
-    release_match_lease,
-    renew_match_lease,
-    takeover_match_lease,
-)
 
 
 class DjangoMatchesOperations:
-    def __init__(self, append_event: AppendMatchEvent, correction_writer: CorrectionWriter):
+    def __init__(
+        self,
+        append_event: AppendMatchEvent,
+        correction: CorrectMatchEvent,
+        lifecycle: MatchLifecycle,
+    ):
+        self.acquire_match_lease = lifecycle.acquire
+        self.cancel_organizer_match = lifecycle.cancel
+        self.close_organizer_live_match = lifecycle.close
+        self.confirm_match = lifecycle.confirm
+        self.open_organizer_match_lineups = lifecycle.open_lineups
+        self.postpone_organizer_match = lifecycle.postpone
+        self.release_match_lease = lifecycle.release
+        self.renew_match_lease = lifecycle.renew
+        self.set_organizer_match_technical_result = lifecycle.technical
+        self.takeover_match_lease = lifecycle.takeover
         self.append_match_event = append_event.execute
-        self.append_match_events = partial(append_match_events, append_event=append_event.execute)
-        self.correct_organizer_match_event = partial(
-            correct_organizer_match_event, correction_writer=correction_writer
+        self.append_match_events = append_event.execute_batch
+        self.correct_organizer_match_event = correction.execute
+
+    assigned_match_ids = staticmethod(assigned_match_ids)
+    parse_timezone_name = staticmethod(parse_timezone_name)
+
+    @staticmethod
+    def get_match_for_viewer(match_id, user=None) -> MatchDetail | None:
+        row = get_match_for_viewer(match_id, user)
+        return match_detail(row) if row else None
+
+    @staticmethod
+    def get_organizer_match(match_id) -> MatchDetail | None:
+        row = get_organizer_match(match_id)
+        return match_detail(row) if row else None
+
+    @staticmethod
+    def get_match_for_statistics(match_id, user=None) -> MatchIdentity | None:
+        row = get_match_for_statistics(match_id, user)
+        return MatchIdentity(row.id) if row else None
+
+    @staticmethod
+    def get_match_event_feed(match_id, after_seq, user=None):
+        result = get_match_event_feed(match_id, after_seq, user)
+        if result is not None:
+            result["items"] = [event_view(event) for event in result["items"]]
+        return result
+
+    @staticmethod
+    def public_matches(*, page=1, page_size=20, **filters) -> MatchPage:
+        rows = public_matches(**filters)
+        return MatchPage(
+            [match_card(row) for row in rows[(page - 1) * page_size : page * page_size]],
+            rows.count(),
+            page,
+            page_size,
         )
 
-    acquire_match_lease = staticmethod(acquire_match_lease)
-    assigned_match_ids = staticmethod(assigned_match_ids)
-    cancel_organizer_match = staticmethod(cancel_organizer_match)
-    close_organizer_live_match = staticmethod(close_organizer_live_match)
-    confirm_match = staticmethod(confirm_match)
-    get_match_event_feed = staticmethod(get_match_event_feed)
-    get_match_for_statistics = staticmethod(get_match_for_statistics)
-    get_match_for_viewer = staticmethod(get_match_for_viewer)
-    get_organizer_match = staticmethod(get_organizer_match)
-    matches_for_captain_date = staticmethod(matches_for_captain_date)
-    matches_for_date = staticmethod(matches_for_date)
-    open_organizer_match_lineups = staticmethod(open_organizer_match_lineups)
-    organizer_matches = staticmethod(organizer_matches)
-    parse_timezone_name = staticmethod(parse_timezone_name)
-    postpone_organizer_match = staticmethod(postpone_organizer_match)
-    public_matches = staticmethod(public_matches)
-    public_matches_for_local_date = staticmethod(public_matches_for_local_date)
-    release_match_lease = staticmethod(release_match_lease)
-    renew_match_lease = staticmethod(renew_match_lease)
-    set_organizer_match_technical_result = staticmethod(set_organizer_match_technical_result)
-    takeover_match_lease = staticmethod(takeover_match_lease)
+    @staticmethod
+    def organizer_matches(tournament_id, *, page=1, page_size=20, **filters) -> MatchPage:
+        rows = organizer_matches(tournament_id, **filters)
+        return MatchPage(
+            [match_card(row) for row in rows[(page - 1) * page_size : page * page_size]],
+            rows.count(),
+            page,
+            page_size,
+        )
+
+    @staticmethod
+    def matches_for_captain_date(match_date, captain_id, *, timezone_name=None) -> list[MatchCard]:
+        return [
+            match_card(row)
+            for row in matches_for_captain_date(match_date, captain_id, timezone_name=timezone_name)
+        ]
+
+    @staticmethod
+    def matches_for_date(match_date, match_ids=None, *, timezone_name=None) -> list[MatchCard]:
+        return [
+            match_card(row)
+            for row in matches_for_date(match_date, match_ids, timezone_name=timezone_name)
+        ]
+
+    @staticmethod
+    def public_matches_for_local_date(match_date, timezone_name=None) -> list[MatchCard]:
+        return [match_card(row) for row in public_matches_for_local_date(match_date, timezone_name)]

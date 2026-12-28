@@ -1,12 +1,11 @@
-from datetime import timedelta
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 
+from apps.matches.domain.relations import MatchRelations
+from apps.schedule.domain.planning import MatchSchedule
 from apps.tournaments.infrastructure.db.models.round import Round as TournamentRound
-from apps.tournaments.infrastructure.db.models.stage import Stage
 
 
 class Match(models.Model):
@@ -139,9 +138,7 @@ class Match(models.Model):
 
     def save(self, *args, **kwargs):
         """Пересчитывает плановое время окончания матча перед сохранением."""
-        self.scheduled_end = (
-            self.scheduled_at + timedelta(minutes=self.duration_min) if self.scheduled_at else None
-        )
+        self.scheduled_end = MatchSchedule(self.scheduled_at, self.duration_min).scheduled_end
         update_fields = kwargs.get("update_fields")
         if update_fields is not None and {"scheduled_at", "duration_min"} & set(update_fields):
             kwargs["update_fields"] = {*update_fields, "scheduled_end"}
@@ -149,20 +146,20 @@ class Match(models.Model):
 
     def clean(self):
         """Проверяет, что этап, тур и заявки принадлежат этому турниру."""
-        errors = {}
-        if self.stage_id and self.tournament_id and self.stage.tournament_id != self.tournament_id:
-            errors["stage"] = "Stage must belong to the selected tournament."
-        if self.round_id and self.stage_id and self.round.stage_id != self.stage_id:
-            errors["round"] = "Round must belong to the selected stage."
-        if self.group_id and self.stage_id and self.group.stage_id != self.stage_id:
-            errors["group"] = "Group must belong to the selected stage."
-        if self.group_id and self.stage_id and self.stage.kind != Stage.Kind.GROUPS:
-            errors["group"] = "A match can only use a group in a groups stage."
-        for field_name in ("home_entry", "away_entry"):
-            entry = getattr(self, field_name, None)
-            if entry and self.tournament_id and entry.tournament_id != self.tournament_id:
-                errors[field_name] = "Team entry must belong to the selected tournament."
-        if self.home_entry_id and self.home_entry_id == self.away_entry_id:
-            errors["away_entry"] = "Home and away entries must be different."
+        relations = MatchRelations(
+            tournament_id=self.tournament_id,
+            stage_id=self.stage_id,
+            stage_tournament_id=self.stage.tournament_id if self.stage_id else None,
+            round_stage_id=self.round.stage_id if self.round_id and self.stage_id else None,
+            group_stage_id=self.group.stage_id if self.group_id and self.stage_id else None,
+            stage_kind=self.stage.kind if self.stage_id else None,
+            home_entry_id=self.home_entry_id,
+            home_tournament_id=self.home_entry.tournament_id if self.home_entry_id else None,
+            away_entry_id=self.away_entry_id,
+            away_tournament_id=self.away_entry.tournament_id if self.away_entry_id else None,
+            has_round=bool(self.round_id),
+            has_group=bool(self.group_id),
+        )
+        errors = relations.errors()
         if errors:
             raise ValidationError(errors)

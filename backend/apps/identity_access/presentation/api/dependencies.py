@@ -5,6 +5,8 @@ from django.http import HttpRequest
 from ninja.errors import HttpError
 from ninja.security import HttpBearer
 
+from apps.identity_access.application.actor import ActorContext
+from apps.identity_access.domain.access import is_platform_admin
 from bootstrap.container import auth_use_cases
 
 
@@ -47,3 +49,7 @@ def optional_access_token_user(request: HttpRequest):
     if scheme.lower() != "bearer" or not token:
         return None
     return auth_use_cases.authenticate(token)
+
+
+def actor_context(request: HttpRequest) -> ActorContext:
+    return ActorContext(request_user_id(request), is_platform_admin(request.auth))

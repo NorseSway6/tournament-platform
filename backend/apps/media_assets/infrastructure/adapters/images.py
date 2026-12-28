@@ -5,17 +5,15 @@ from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import UploadedFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from apps.media_assets.domain.policies import (
-    IMAGE_FORMATS,
-    MAX_IMAGE_EDGE,
-    validate_image_format,
-    validate_image_size,
-)
+from apps.media_assets.domain.policies import AvatarPolicy, ImagePolicy
 
 
-def normalize_avatar(upload: UploadedFile) -> tuple[ContentFile, str]:
+def normalize_avatar(
+    upload: UploadedFile, *, policy: ImagePolicy | None = None
+) -> tuple[ContentFile, str]:
     """Проверяет загруженное изображение и удаляет метаданные при пересохранении."""
-    validate_image_size(upload.size)
+    policy = policy or AvatarPolicy()
+    policy.validate_size(upload.size)
 
     try:
         source = upload.read()
@@ -24,11 +22,11 @@ def normalize_avatar(upload: UploadedFile) -> tuple[ContentFile, str]:
             with Image.open(BytesIO(source)) as image:
                 image_format = image.format
                 image.verify()
-            validate_image_format(image_format)
+            extension = policy.extension(image_format)
 
             with Image.open(BytesIO(source)) as image:
                 image = ImageOps.exif_transpose(image)
-                image.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
+                image.thumbnail((policy.max_edge, policy.max_edge), Image.Resampling.LANCZOS)
                 if image_format == "JPEG":
                     if image.mode not in ("RGB", "L"):
                         background = Image.new("RGB", image.size, "white")
@@ -60,7 +58,6 @@ def normalize_avatar(upload: UploadedFile) -> tuple[ContentFile, str]:
     ) as exc:
         raise ValueError("Uploaded file is not a valid image") from exc
 
-    _, extension = IMAGE_FORMATS[image_format]
     return ContentFile(output.getvalue()), extension
 
 

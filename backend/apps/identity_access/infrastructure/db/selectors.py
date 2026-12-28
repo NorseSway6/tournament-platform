@@ -18,7 +18,7 @@ def get_active_user_by_identifier(identifier: str) -> User | None:
 
 
 def get_me_profile(user_id: int) -> dict:
-    """Returns identity-owned profile fields without importing domain modules."""
+    """Возвращает поля профиля, принадлежащие пользователю, без импорта модулей домена."""
     user = get_user_model().objects.get(pk=user_id)
     return {
         "id": user.pk,

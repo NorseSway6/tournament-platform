@@ -2,6 +2,9 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
+from apps.registrations.domain.entities import MatchLineupPlayer as DomainLineupPlayer
+from apps.registrations.domain.entities import lineup_entry_error
+
 
 class MatchLineup(models.Model):
     class Status(models.TextChoices):
@@ -35,10 +38,14 @@ class MatchLineup(models.Model):
     def clean(self):
         """Проверяет, что заявка принадлежит участнику конкретного матча."""
         if self.match_id and self.entry_id:
-            if self.entry.tournament_id != self.match.tournament_id:
-                raise ValidationError({"entry": "Entry must belong to the match tournament."})
-            if self.entry_id not in (self.match.home_entry_id, self.match.away_entry_id):
-                raise ValidationError({"entry": "Entry must be one of the match participants."})
+            error = lineup_entry_error(
+                self.entry_id,
+                self.entry.tournament_id,
+                self.match.tournament_id,
+                {self.match.home_entry_id, self.match.away_entry_id},
+            )
+            if error:
+                raise ValidationError({"entry": error})
 
 
 class MatchLineupPlayer(models.Model):
@@ -79,9 +86,9 @@ class MatchLineupPlayer(models.Model):
 
     def clean(self):
         """Проверяет, что игрок входит в состав заявки на матч."""
-        if (
-            self.lineup_id
-            and self.entry_player_id
-            and self.entry_player.entry_id != self.lineup.entry_id
-        ):
-            raise ValidationError({"entry_player": "Player must belong to the lineup entry."})
+        if self.lineup_id and self.entry_player_id:
+            slot = DomainLineupPlayer(
+                self.entry_player_id, self.entry_player.entry_id, self.is_starter, self.role
+            )
+            if not slot.belongs_to_entry(self.lineup.entry_id):
+                raise ValidationError({"entry_player": "Player must belong to the lineup entry."})

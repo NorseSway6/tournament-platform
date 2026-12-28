@@ -5,9 +5,11 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
-from apps.common.pagination import paginate
-from apps.identity_access.presentation.api.dependencies import request_user_id
-from apps.matches.presentation.api.access import organizer_auth, require_organizer_match
+from apps.identity_access.presentation.api.dependencies import actor_context
+from apps.matches.presentation.api.access import (
+    organizer_auth,
+    require_organizer_match,
+)
 from apps.matches.presentation.api.schemas.events import ProtocolCorrectionIn, ProtocolCorrectionOut
 from apps.matches.presentation.api.schemas.organizer import (
     MatchCloseLiveIn,
@@ -16,10 +18,25 @@ from apps.matches.presentation.api.schemas.organizer import (
 )
 from apps.matches.presentation.api.schemas.public import MatchDetailOut, MatchPage
 from apps.matches.presentation.api.schemas.types import MatchStatus
+from apps.schedule.presentation.api.schemas import OrganizerMatchCreateIn
 from apps.tournaments.presentation.api.access import require_organizer_tournament
-from bootstrap.container import matches_operations
+from bootstrap.container import match_commands, matches_operations, schedule_operations
 
 organizer_router = Router(tags=["Organizer — matches"], auth=organizer_auth)
+
+
+@organizer_router.post(
+    "/tournaments/{tournament_id}/matches",
+    response=api_response({201: OrganizerMatchOut}),
+    operation_id="apps_matches_api_routes_organizer_organizer_match_create",
+)
+def organizer_match_create(
+    request: HttpRequest, tournament_id: int, payload: OrganizerMatchCreateIn
+):
+    """Создаёт матч в этапе турнира организации-организатора."""
+    require_organizer_tournament(request, tournament_id)
+    match = schedule_operations.create_organizer_match(tournament_id, payload.model_dump())
+    return 201, match
 
 
 @organizer_router.get(
@@ -44,8 +61,10 @@ def organizer_match_list(
     require_organizer_tournament(request, tournament_id)
     if date_from and date_to and date_from > date_to:
         raise HttpError(422, "date_from must be earlier than or equal to date_to")
-    queryset = matches_operations.organizer_matches(
+    return matches_operations.organizer_matches(
         tournament_id,
+        page=page,
+        page_size=page_size,
         status=status,
         team_id=team,
         stage_id=stage_id,
@@ -54,7 +73,6 @@ def organizer_match_list(
         date_from=date_from,
         date_to=date_to,
     )
-    return paginate(queryset, page, page_size)
 
 
 @organizer_router.get(
@@ -78,8 +96,7 @@ def organizer_match_detail(request: HttpRequest, match_id: int):
 )
 def organizer_match_open_lineups(request: HttpRequest, match_id: int):
     """Открывает подачу заявок на матч, переводя его в lineups_open."""
-    require_organizer_match(request, match_id)
-    return matches_operations.open_organizer_match_lineups(match_id)
+    return match_commands.open_lineups(actor_context(request), match_id)
 
 
 @organizer_router.post(
@@ -89,8 +106,7 @@ def organizer_match_open_lineups(request: HttpRequest, match_id: int):
 )
 def organizer_match_cancel(request: HttpRequest, match_id: int):
     """Отменяет матч, который ещё не был завершён."""
-    require_organizer_match(request, match_id)
-    return matches_operations.cancel_organizer_match(match_id)
+    return match_commands.cancel(actor_context(request), match_id)
 
 
 @organizer_router.post(
@@ -102,8 +118,8 @@ def organizer_match_technical_result(
     request: HttpRequest, match_id: int, payload: MatchTechnicalResultIn
 ):
     """Присваивает матчу технический результат с итоговым счётом."""
-    require_organizer_match(request, match_id)
-    return matches_operations.set_organizer_match_technical_result(
+    return match_commands.technical(
+        actor_context(request),
         match_id,
         payload.home_score,
         payload.away_score,
@@ -118,9 +134,8 @@ def organizer_match_technical_result(
 )
 def organizer_match_close_live(request: HttpRequest, match_id: int, payload: MatchCloseLiveIn):
     """Принудительно завершает зависший live-матч с указанным счётом."""
-    require_organizer_match(request, match_id)
-    return matches_operations.close_organizer_live_match(
-        match_id, payload.home_score, payload.away_score
+    return match_commands.close(
+        actor_context(request), match_id, payload.home_score, payload.away_score
     )
 
 
@@ -135,10 +150,9 @@ def organizer_protocol_correction(
     payload: ProtocolCorrectionIn,
 ):
     """Регистрирует исправление протокола с обязательным указанием причины для целей аудита."""
-    require_organizer_match(request, match_id)
-    return matches_operations.correct_organizer_match_event(
+    return match_commands.correct(
+        actor_context(request),
         match_id,
-        request_user_id(request),
         payload.target_event_id,
         payload.action,
         payload.replacement.model_dump() if payload.replacement else None,

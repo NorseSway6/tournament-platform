@@ -1,4 +1,11 @@
+from typing import Protocol
+
 from apps.standings_stats.domain.snapshots import EventSnapshot, MatchSnapshot
+
+
+class MatchStatisticsCalculator(Protocol):
+    def __call__(self, match: MatchSnapshot, events: list[EventSnapshot]) -> dict: ...
+
 
 TEAM_COUNTERS = (
     "goals",

@@ -1,7 +1,4 @@
-from django.core.files.uploadedfile import UploadedFile
-
-from apps.media_assets.application.public import replace_photo
-from apps.media_assets.infrastructure.adapters.images import normalize_avatar, signed_image_url
+from apps.media_assets.infrastructure.adapters.images import signed_image_url
 
 
 class DjangoPhotoTarget:
@@ -28,7 +25,3 @@ class DjangoPhotoTarget:
 
     def url(self):
         return signed_image_url(self.field)
-
-
-def _replace_photo(instance, field_name: str, upload: UploadedFile | None) -> str | None:
-    return replace_photo(DjangoPhotoTarget(instance, field_name), upload, normalize_avatar)

@@ -16,14 +16,6 @@ class TournamentStageSummary(Schema):
     groups: list["GroupSummary"]
     rounds: list["RoundSummary"]
 
-    @staticmethod
-    def resolve_groups(stage):
-        return list(stage.groups.all())
-
-    @staticmethod
-    def resolve_rounds(stage):
-        return list(stage.rounds.all())
-
 
 class TournamentOut(Schema):
     """Публичная карточка турнира с организацией и этапами."""

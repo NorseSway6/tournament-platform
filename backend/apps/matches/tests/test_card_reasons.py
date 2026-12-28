@@ -8,12 +8,14 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from apps.common.errors import DomainValidationError
+from apps.discipline.application.public import DisciplineService
 from apps.discipline.domain.card_reasons import (
     DEFAULT_ENABLED_REASON_CODES,
     reason_options,
     validate_reason_codes,
 )
-from apps.matches.infrastructure.db.workflows.protocol import validate_card_event
+from apps.discipline.domain.dismissals import SecondCautionPolicy
+from apps.matches.infrastructure.db.repository.cards import validate_card_event as validate_card
 from apps.matches.models import Match, MatchEvent
 from apps.organizations.models import Organization
 from apps.registrations.models import EntryPlayer, MatchLineup, MatchLineupPlayer, TournamentEntry
@@ -21,6 +23,10 @@ from apps.teams.models import Player, Team
 from apps.tournaments.domain.policies import _validate_regulation
 from apps.tournaments.models import Stage, Tournament
 from bootstrap.container import matches_operations
+
+
+def validate_card_event(match, event):
+    validate_card(match, event, discipline=DisciplineService(SecondCautionPolicy()))
 
 
 class CardReasonCatalogTests(SimpleTestCase):
@@ -58,10 +64,8 @@ class CardEventValidationTests(SimpleTestCase):
             "period": "first_half",
         }
 
-    @patch(
-        "apps.discipline.infrastructure.db.workflows.cards._voided_event_ids", return_value=set()
-    )
-    @patch("apps.discipline.infrastructure.db.workflows.cards.MatchEvent.objects.filter")
+    @patch("apps.matches.infrastructure.db.repository.cards._voided_event_ids", return_value=set())
+    @patch("apps.matches.infrastructure.db.repository.cards.MatchEvent.objects.filter")
     def test_valid_card_event_is_accepted(self, filter_events, _voided_events):
         queryset = MagicMock()
         queryset.exclude.return_value.exists.return_value = False
@@ -211,7 +215,7 @@ class SecondCautionProtocolTests(TestCase):
             MatchEvent.objects.filter(
                 match=self.match,
                 type=MatchEvent.Type.VOID,
-                target_event=dismissal,
+                target_event_id=dismissal.id,
                 source=MatchEvent.Source.SYSTEM,
             ).exists()
         )

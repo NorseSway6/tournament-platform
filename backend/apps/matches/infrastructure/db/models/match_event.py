@@ -4,6 +4,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 
+from apps.matches.domain.relations import event_relation_error
+
 
 class MatchEvent(models.Model):
     class Period(models.TextChoices):
@@ -253,37 +255,39 @@ class MatchEvent(models.Model):
 
     def clean(self):
         """Проверяет принадлежность события матчу, команде и игроку."""
-        if self.target_event_id and self.match_id and self.target_event.match_id != self.match_id:
-            raise ValidationError({"target_event": "Target event must belong to the same match."})
-        if (
-            self.derived_from_event_id
-            and self.match_id
-            and self.derived_from_event.match_id != self.match_id
-        ):
-            raise ValidationError(
-                {"derived_from_event": "Source event must belong to the same match."}
-            )
-        if self.derived_from_event_id == self.pk and self.pk is not None:
-            raise ValidationError({"derived_from_event": "An event cannot derive from itself."})
-        if self.entry_id and self.match_id and self.entry.tournament_id != self.match.tournament_id:
-            raise ValidationError({"entry": "Entry must belong to the match tournament."})
-        if self.player_id and self.entry_id and self.player.entry_id != self.entry_id:
-            raise ValidationError({"player": "Player must belong to the selected entry."})
-        if (
-            self.related_player_id
-            and self.entry_id
-            and self.related_player.entry_id != self.entry_id
-        ):
-            raise ValidationError(
-                {"related_player": "Related player must belong to the selected entry."}
-            )
-        if self.assistant_id and self.entry_id and self.assistant.entry_id != self.entry_id:
-            raise ValidationError({"assistant": "Assistant must belong to the selected entry."})
-        if self.goalkeeper_id and self.match_id:
-            opponents = {self.match.home_entry_id, self.match.away_entry_id} - {self.entry_id}
-            if self.goalkeeper.entry_id not in opponents:
-                raise ValidationError(
-                    {"goalkeeper": "Goalkeeper must belong to the opposing team."}
-                )
-        if self.linked_event_id and self.match_id and self.linked_event.match_id != self.match_id:
-            raise ValidationError({"linked_event": "Linked event must belong to the same match."})
+        error = event_relation_error(
+            match_id=self.match_id,
+            target_match_id=self.target_event.match_id
+            if self.target_event_id and self.match_id
+            else None,
+            source_match_id=self.derived_from_event.match_id
+            if self.derived_from_event_id and self.match_id
+            else None,
+            source_id=self.derived_from_event_id,
+            event_id=self.pk,
+            entry_id=self.entry_id,
+            entry_tournament_id=self.entry.tournament_id
+            if self.entry_id and self.match_id
+            else None,
+            match_tournament_id=self.match.tournament_id
+            if self.match_id and self.entry_id
+            else None,
+            player_entry_id=self.player.entry_id if self.player_id and self.entry_id else None,
+            related_entry_id=self.related_player.entry_id
+            if self.related_player_id and self.entry_id
+            else None,
+            assistant_entry_id=self.assistant.entry_id
+            if self.assistant_id and self.entry_id
+            else None,
+            goalkeeper_entry_id=self.goalkeeper.entry_id
+            if self.goalkeeper_id and self.match_id
+            else None,
+            participants={self.match.home_entry_id, self.match.away_entry_id}
+            if self.match_id and self.goalkeeper_id
+            else set(),
+            linked_match_id=self.linked_event.match_id
+            if self.linked_event_id and self.match_id
+            else None,
+        )
+        if error:
+            raise ValidationError(error)

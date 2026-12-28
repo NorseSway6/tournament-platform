@@ -2,17 +2,23 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from apps.common.errors import ConflictError, DomainValidationError
-from apps.matches.infrastructure.db.workflows.protocol import validate_match_event
+from apps.matches.domain.event_validation import MatchEventValidator
+from apps.matches.infrastructure.db.mappers import match_to_domain
 from apps.matches.models import Match, MatchEvent
 from apps.organizations.models import Organization
-from apps.registrations.infrastructure.db.workflows.judge_lineups import get_match_lineups_for_judge
-from apps.registrations.infrastructure.db.workflows.lineups import (
-    submit_captain_match_lineup,
-    update_captain_match_lineup,
-)
+from apps.registrations.infrastructure.db.queries.judge_lineups import get_match_lineups_for_judge
 from apps.registrations.models import EntryPlayer, MatchLineup, MatchLineupPlayer, TournamentEntry
 from apps.teams.models import Player, Team
 from apps.tournaments.models import Stage, Tournament
+from bootstrap.container import registrations_operations
+from bootstrap.modules.matches import protocol_repository
+
+
+def validate_match_event(match, data):
+    context = protocol_repository.validation_context(match_to_domain(match), data)
+    MatchEventValidator().validate_play(context, data)
+    protocol_repository.validate_card(match.id, data)
+    MatchEventValidator().validate_revision(context, data)
 
 
 class MatchLineupBehaviorTests(TestCase):
@@ -67,7 +73,7 @@ class MatchLineupBehaviorTests(TestCase):
     def _save_lineup(self, *, status=Match.Status.LINEUPS_OPEN):
         self.match.status = status
         self.match.save(update_fields=["status"])
-        return update_captain_match_lineup(
+        return registrations_operations.update_captain_match_lineup(
             self.captain.id,
             self.match.id,
             [
@@ -130,7 +136,7 @@ class MatchLineupBehaviorTests(TestCase):
 
     def test_submitted_lineup_limits_protocol_and_judge_to_selected_players(self):
         self._save_lineup()
-        submit_captain_match_lineup(self.captain.id, self.match.id)
+        registrations_operations.submit_captain_match_lineup(self.captain.id, self.match.id)
 
         result = get_match_lineups_for_judge(self.match.id)
         home = next(item for item in result["items"] if item["entry_id"] == self.home_entry.id)
@@ -144,7 +150,7 @@ class MatchLineupBehaviorTests(TestCase):
 
     def test_submitted_lineup_remains_valid_after_roster_removal(self):
         self._save_lineup()
-        submit_captain_match_lineup(self.captain.id, self.match.id)
+        registrations_operations.submit_captain_match_lineup(self.captain.id, self.match.id)
         removed_player = self.home_players[0]
         removed_player.status = EntryPlayer.Status.REMOVED
         removed_player.save(update_fields=["status"])
@@ -153,3 +159,19 @@ class MatchLineupBehaviorTests(TestCase):
         home = next(item for item in result["items"] if item["entry_id"] == self.home_entry.id)
         self.assertIn(removed_player.id, {player["entry_player_id"] for player in home["players"]})
         validate_match_event(self.match, self._shot_event(removed_player))
+
+    def test_event_eligibility_loads_roster_in_bounded_queries(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from apps.registrations.infrastructure.db.queries.entries import event_player_eligibility
+
+        self._save_lineup()
+        registrations_operations.submit_captain_match_lineup(self.captain.id, self.match.id)
+        player_ids = {player.id for player in self.home_players} | {self.away_player.id}
+        with CaptureQueriesContext(connection) as queries:
+            result = event_player_eligibility(self.match.id, player_ids)
+        self.assertLessEqual(len(queries), 3)
+        self.assertEqual(len(result.entries), 4)
+        self.assertNotIn((self.home_entry.id, self.home_players[2].id), result.eligible)
+        self.assertIn((self.away_entry.id, self.away_player.id), result.eligible)

@@ -17,7 +17,6 @@ from apps.matches.presentation.api.schemas.types import (
     MatchResultType,
     MatchStatus,
 )
-from apps.teams.infrastructure.db.workflows.photos import public_player_photo_url
 
 
 class MatchOut(Schema):
@@ -50,21 +49,6 @@ class MatchDetailOut(MatchOut):
     home_lineup: list["PublicMatchLineupPlayerOut"]
     away_lineup: list["PublicMatchLineupPlayerOut"]
 
-    @staticmethod
-    def resolve_events(match) -> list:
-        """Возвращает ленту событий, предзагруженную selector-ом матча"""
-        return match.public_events
-
-    @staticmethod
-    def resolve_home_lineup(match) -> list:
-        """Возвращает местных игроков только принятой заявки, предзагруженной selector-ом."""
-        return _public_lineup_players(match, match.home_entry_id)
-
-    @staticmethod
-    def resolve_away_lineup(match) -> list:
-        """Возвращает приехавших игроков только принятой заявки, предзагруженной selector-ом."""
-        return _public_lineup_players(match, match.away_entry_id)
-
 
 class PublicMatchLineupPlayerOut(Schema):
     """Минимальные публичные данные игрока принятого состава на матч."""
@@ -78,32 +62,6 @@ class PublicMatchLineupPlayerOut(Schema):
     is_starter: bool
     role: LineupPlayerRole
     photo_url: str | None
-
-
-def _public_lineup_players(match, entry_id: int | None) -> list:
-    """Возвращает игроков только принятой заявки, предзагруженной selector-ом."""
-    if entry_id is None:
-        return []
-    lineup = next(
-        (item for item in getattr(match, "public_lineups", []) if item.entry_id == entry_id),
-        None,
-    )
-    if lineup is None:
-        return []
-    return [
-        {
-            "entry_player_id": slot.entry_player_id,
-            "player_id": slot.entry_player.player_id,
-            "first_name": slot.entry_player.player.first_name,
-            "last_name": slot.entry_player.player.last_name,
-            "middle_name": slot.entry_player.player.middle_name,
-            "number": slot.number_snapshot,
-            "is_starter": slot.is_starter,
-            "role": slot.role,
-            "photo_url": public_player_photo_url(slot.entry_player.player),
-        }
-        for slot in lineup.public_players
-    ]
 
 
 class MatchPage(Schema):

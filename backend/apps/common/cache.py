@@ -12,7 +12,7 @@ def cache_public_result(timeout: int = 300):
         def wrapped(request, *args, **kwargs):
             request_key = f"{request.path}?{request.META.get('QUERY_STRING', '')}"
             digest = hashlib.sha256(request_key.encode()).hexdigest()
-            cache_key = f"public-api:v1:{digest}"
+            cache_key = f"public-api:v2:{digest}"
             missing = object()
             result = cache.get(cache_key, missing)
             if result is not missing:

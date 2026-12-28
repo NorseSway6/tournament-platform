@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -162,3 +162,62 @@ class StandingStage:
     name: str
     kind: str
     groups: list[StandingGroup]
+
+
+class StandingsCalculator(Protocol):
+    def __call__(
+        self,
+        tournament_id: int,
+        regulation: dict,
+        entries: list[StandingEntry],
+        matches: list[StageMatch],
+        stage_definitions: list[StandingStage],
+        fixture_ids: dict[int, set[int]],
+        assigned_ids: dict[int, set[int]],
+    ) -> dict: ...
+
+
+def calculate_standings(
+    tournament_id: int,
+    regulation: dict,
+    entries: list[StandingEntry],
+    matches: list[StageMatch],
+    stage_definitions: list[StandingStage],
+    fixture_ids: dict[int, set[int]],
+    assigned_ids: dict[int, set[int]],
+) -> dict:
+    matches_by_stage: dict[int, list[StageMatch]] = {}
+    for match in matches:
+        matches_by_stage.setdefault(match.stage_id, []).append(match)
+    rules = _rules_for(regulation)
+    stages = []
+    for stage in stage_definitions:
+        if stage.kind not in ("league", "groups"):
+            continue
+        matches = matches_by_stage.get(stage.id, [])
+        groups = []
+        if stage.kind == "groups":
+            for group in stage.groups:
+                group_matches = [match for match in matches if match.group_id == group.id]
+                entry_ids = assigned_ids.get(group.id, fixture_ids.get(group.id, set()))
+                group_entries = [entry for entry in entries if entry.id in entry_ids]
+                groups.append(
+                    {
+                        "group_id": group.id,
+                        "group_name": group.name,
+                        "items": _standings_for_stage(group_entries, group_matches, rules),
+                    }
+                )
+            items = []
+        else:
+            items = _standings_for_stage(entries, matches, rules)
+        stages.append(
+            {
+                "stage_id": stage.id,
+                "stage_name": stage.name,
+                "stage_kind": stage.kind,
+                "items": items,
+                "groups": groups,
+            }
+        )
+    return {"tournament_id": tournament_id, "stages": stages, "rules": rules}

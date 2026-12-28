@@ -6,11 +6,13 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
-from apps.identity_access.presentation.api.dependencies import access_token_auth, request_user_id
+from apps.identity_access.presentation.api.dependencies import (
+    access_token_auth,
+    actor_context,
+    request_user_id,
+)
 from apps.matches.presentation.api.access import (
     judge_auth,
-    require_judge_match,
-    require_lease_takeover,
 )
 from apps.matches.presentation.api.schemas.events import (
     MatchEventsBatchIn,
@@ -25,7 +27,7 @@ from apps.matches.presentation.api.schemas.public import (
     MatchLeaseReleasedOut,
 )
 from apps.organizations.presentation.api.access import is_platform_admin
-from bootstrap.container import matches_operations
+from bootstrap.container import match_commands, matches_operations
 
 judge_router = Router(tags=["Judge"], auth=judge_auth)
 
@@ -77,8 +79,7 @@ def my_matches(
 )
 def lease_match(request: HttpRequest, match_id: int):
     """Захватывает матч для назначенного судьи на ограниченное время."""
-    require_judge_match(request, match_id)
-    return matches_operations.acquire_match_lease(match_id, request_user_id(request))
+    return match_commands.acquire(actor_context(request), match_id)
 
 
 @judge_router.post(
@@ -88,10 +89,7 @@ def lease_match(request: HttpRequest, match_id: int):
 )
 def renew_lease(request: HttpRequest, match_id: int, payload: MatchLeaseActionIn):
     """Продлевает lease при наличии действующего lease-token."""
-    require_judge_match(request, match_id)
-    return matches_operations.renew_match_lease(
-        match_id, request_user_id(request), payload.lease_token
-    )
+    return match_commands.renew(actor_context(request), match_id, payload.lease_token)
 
 
 @judge_router.post(
@@ -101,10 +99,7 @@ def renew_lease(request: HttpRequest, match_id: int, payload: MatchLeaseActionIn
 )
 def release_lease(request: HttpRequest, match_id: int, payload: MatchLeaseActionIn):
     """Освобождает lease и оставляет протокол и статус матча без изменений."""
-    require_judge_match(request, match_id)
-    return matches_operations.release_match_lease(
-        match_id, request_user_id(request), payload.lease_token
-    )
+    return match_commands.release(actor_context(request), match_id, payload.lease_token)
 
 
 @judge_router.post(
@@ -115,8 +110,7 @@ def release_lease(request: HttpRequest, match_id: int, payload: MatchLeaseAction
 )
 def takeover_lease(request: HttpRequest, match_id: int):
     """Перехватывает live-матч только при отсутствующей или истёкшей аренде."""
-    require_lease_takeover(request, match_id)
-    return matches_operations.takeover_match_lease(match_id, request_user_id(request))
+    return match_commands.takeover(actor_context(request), match_id)
 
 
 @judge_router.post(
@@ -126,10 +120,9 @@ def takeover_lease(request: HttpRequest, match_id: int):
 )
 def post_match_events_batch(request: HttpRequest, match_id: int, payload: MatchEventsBatchIn):
     """Атомарно отправляет до 100 событий и возвращает итоговый счёт и seq."""
-    require_judge_match(request, match_id)
-    result, created = matches_operations.append_match_events(
+    result, created = match_commands.append_batch(
+        actor_context(request),
         match_id,
-        request_user_id(request),
         [event.model_dump() for event in payload.events],
         payload.lease_token,
     )
@@ -143,5 +136,4 @@ def post_match_events_batch(request: HttpRequest, match_id: int, payload: MatchE
 )
 def confirm_match_result(request: HttpRequest, match_id: int, payload: MatchConfirmIn):
     """Подтверждает завершённый матч после проверки lease-token"""
-    require_judge_match(request, match_id)
-    return matches_operations.confirm_match(match_id, request_user_id(request), payload.lease_token)
+    return match_commands.confirm(actor_context(request), match_id, payload.lease_token)

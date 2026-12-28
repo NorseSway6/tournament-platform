@@ -1,3 +1,12 @@
+from typing import Protocol
+
+
+class ScoreCalculator(Protocol):
+    def __call__(
+        self, home_entry_id: int | None, away_entry_id: int | None, events: list[dict]
+    ) -> tuple[int, int]: ...
+
+
 def score_events(
     home_entry_id: int | None, away_entry_id: int | None, events: list[dict]
 ) -> tuple[int, int]:

@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from apps.tournaments.domain.entities import Stage as DomainStage
 from apps.tournaments.infrastructure.db.models.stage import Stage
 
 
@@ -27,5 +28,5 @@ class Group(models.Model):
 
     def clean(self) -> None:
         """Группы допускаются только внутри этапа группового формата."""
-        if self.stage_id and self.stage.kind != Stage.Kind.GROUPS:
+        if self.stage_id and not DomainStage(self.stage_id, self.stage.kind).is_group_stage:
             raise ValidationError({"stage": "Groups can only belong to a groups stage."})

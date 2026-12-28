@@ -16,7 +16,6 @@ from apps.matches.presentation.api.schemas.types import (
     ShootoutOutcome,
     ShotOutcome,
 )
-from apps.teams.infrastructure.db.workflows.photos import public_player_photo_url
 
 
 class CardReasonSummaryOut(Schema):
@@ -49,18 +48,6 @@ class EventPlayerSummary(Schema):
     def resolve_entry_player_id(entry_player) -> int:
         """Отдаёт ID записи игрока в составе заявки на турнир"""
         return entry_player.id
-
-    @staticmethod
-    def resolve_name(entry_player) -> str:
-        """Собирает публичное имя игрока, связанного с событием"""
-        player = entry_player.player
-        return " ".join(
-            part for part in (player.last_name, player.first_name, player.middle_name) if part
-        )
-
-    @staticmethod
-    def resolve_photo_url(entry_player) -> str | None:
-        return public_player_photo_url(entry_player.player)
 
 
 class MatchEventOut(Schema):

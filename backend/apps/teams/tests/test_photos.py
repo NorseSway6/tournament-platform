@@ -9,13 +9,9 @@ from PIL import Image
 from apps.media_assets.infrastructure.adapters.images import normalize_avatar
 from apps.organizations.models import Organization
 from apps.registrations.models import EntryPlayer, TournamentEntry
-from apps.teams.infrastructure.db.workflows.photos import (
-    set_user_profile_photo,
-    update_captain_player_photo,
-)
 from apps.teams.models import Player, Team
 from apps.tournaments.models import Tournament
-from bootstrap.container import auth_use_cases
+from bootstrap.container import auth_use_cases, profile_use_cases, registrations_operations
 
 TEST_STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
@@ -47,7 +43,7 @@ class ProfilePhotoTests(TestCase):
     def test_user_upload_updates_linked_player_photo_instead_of_user_avatar(self):
         player = Player.objects.create(first_name="Alex", last_name="Player", user=self.user)
 
-        url = set_user_profile_photo(self.user, png_upload())
+        url = profile_use_cases.set_photo(self.user.pk, png_upload())
 
         player.refresh_from_db()
         self.user.refresh_from_db()
@@ -56,7 +52,7 @@ class ProfilePhotoTests(TestCase):
         self.assertFalse(self.user.avatar.name)
 
     def test_unlinked_user_photo_is_saved_on_user(self):
-        url = set_user_profile_photo(self.user, png_upload())
+        url = profile_use_cases.set_photo(self.user.pk, png_upload())
 
         self.user.refresh_from_db()
         self.assertTrue(url)
@@ -64,14 +60,14 @@ class ProfilePhotoTests(TestCase):
 
         storage = self.user.avatar.storage
         old_name = self.user.avatar.name
-        set_user_profile_photo(self.user, None)
+        profile_use_cases.set_photo(self.user.pk, None)
 
         self.user.refresh_from_db()
         self.assertFalse(self.user.avatar.name)
         self.assertFalse(storage.exists(old_name))
 
     def test_me_endpoint_returns_private_profile_photo_url(self):
-        set_user_profile_photo(self.user, png_upload())
+        profile_use_cases.set_photo(self.user.pk, png_upload())
         tokens = auth_use_cases.create_token_pair(self.user)
 
         response = self.client.get(
@@ -137,7 +133,9 @@ class ProfilePhotoTests(TestCase):
         membership = EntryPlayer.objects.create(entry=entry, player=player, number=10)
         self.assertTrue(Tournament.objects.filter(pk=membership.tournament_id).exists())
 
-        url = update_captain_player_photo(self.user.pk, entry.pk, membership.pk, png_upload())
+        url = registrations_operations.update_captain_player_photo(
+            self.user.pk, entry.pk, membership.pk, png_upload()
+        )
 
         player.refresh_from_db()
         self.assertTrue(url)
@@ -148,7 +146,9 @@ class ProfilePhotoTests(TestCase):
         )
         linked_membership = EntryPlayer.objects.create(entry=entry, player=linked_player, number=11)
         with self.assertRaises(PermissionError):
-            update_captain_player_photo(self.user.pk, entry.pk, linked_membership.pk, png_upload())
+            registrations_operations.update_captain_player_photo(
+                self.user.pk, entry.pk, linked_membership.pk, png_upload()
+            )
 
     def test_image_over_five_megabytes_is_rejected(self):
         upload = SimpleUploadedFile(

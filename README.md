@@ -53,16 +53,16 @@
 
 ## Стек
 
-| Слой           | Технологии                                    |
-| -------------- | --------------------------------------------- |
-| Языки          | Python 3.12, TypeScript                       |
-| Backend        | Django 5.1, Django Ninja 1.7                  |
-| Frontend       | React 19, Vite, TanStack Query, React Router  |
-| Стили          | Обычный CSS, шрифт Inter, UI-кит из Figma     |
-| Среда frontend | Node.js 20+, npm                              |
-| База данных    | PostgreSQL 17                                 |
+| Слой           | Технологии                                                   |
+| -------------- | ------------------------------------------------------------ |
+| Языки          | Python 3.12, TypeScript                                      |
+| Backend        | Django 5.1, Django Ninja 1.7                                 |
+| Frontend       | React 19, Vite, TanStack Query, React Router                 |
+| Стили          | Обычный CSS, шрифт Inter, UI-кит из Figma                    |
+| Среда frontend | Node.js 20+, npm                                             |
+| База данных    | PostgreSQL 17                                                |
 | Инфраструктура | Docker Compose, PostgreSQL 17, Redis 7, Silo (S3-compatible) |
-| Качество кода  | Ruff, pre-commit, `tsc`                       |
+| Качество кода  | Ruff, pre-commit, `tsc`                                      |
 
 Зависимости Python зафиксированы в `backend/Pipfile` и `backend/Pipfile.lock`,
 frontend — в `frontend/package.json` и `frontend/package-lock.json`.
@@ -74,20 +74,26 @@ frontend — в `frontend/package.json` и `frontend/package-lock.json`.
 
 ### Backend
 
-Backend построен как **модульный монолит**. Каждый Django app отвечает за свою
-предметную область, а не за технический слой всего приложения:
+Backend построен как **модульный монолит** с разделением предметных модулей и слоёв Clean Architecture.
 
-| Модуль            | Ответственность                                       |
-| ----------------- | ----------------------------------------------------- |
-| `identity_access` | Пользователи, аутентификация, токены, профиль         |
-| `organizations`   | Организации и их участники                            |
-| `tournaments`     | Турниры, этапы, группы, туры, регламент               |
-| `teams`           | Команды, игроки, заявки на турнир, составы            |
-| `matches`         | Матчи, площадки, судьи, составы на матч, протокол     |
-| `standings_stats` | Статистика турниров и матчей                          |
-| `common`          | Общие ошибки API, пагинация и вспомогательные утилиты |
+| Модуль            | Ответственность                                                            |
+| ----------------- | -------------------------------------------------------------------------- |
+| `identity_access` | Пользователи, аутентификация, токены, профиль, контекст ролей              |
+| `organizations`   | Организации, участники, полномочия                                         |
+| `tournaments`     | Турниры, регламент, этапы, группы и туры                                   |
+| `teams`           | Команды, игроки и капитаны                                                 |
+| `registrations`   | Турнирные заявки, реестры игроков, составы матчей и согласование           |
+| `schedule`        | Планирование матчей, площадки и назначения судей                           |
+| `matches`         | Состояние матча, результат, lease судьи, журнал событий и исправления      |
+| `standings_stats` | Турнирные таблицы, статистика матчей и бомбардиры                          |
+| `discipline`      | Каталог причин карточек, валидация и удаление после второго предупреждения |
+| `audit`           | История исправлений протокола                                              |
+| `media_assets`    | Проверка, обработка, хранение и удаление изображений, подписанные ссылки   |
+| `search`          | Глобальный поиск команд и игроков                                          |
+| `common`          | Общие ошибки, кэширование, пагинация и технические утилиты                 |
 
-Схема базы данных: [`docs/db.jpg`](docs/db.jpg).
+Схема физической базы данных: [`docs/db.jpg`](docs/db.jpg).
+Документация: [`docs/BACKEND.md`](docs/BACKEND.md).
 
 ### Frontend
 
@@ -268,25 +274,25 @@ API возвращает суммы зарегистрированных соб�
 
 Настройки читаются из переменных окружения:
 
-| Переменная                    | Назначение                                            |
-| ----------------------------- | ----------------------------------------------------- |
-| `DJANGO_SECRET_KEY`           | Секретный ключ Django                                 |
-| `DJANGO_DEBUG`                | Режим отладки (`true`/`false`)                        |
-| `DJANGO_ALLOWED_HOSTS`        | Разрешённые хосты через запятую                       |
-| `DJANGO_CORS_ALLOWED_ORIGINS` | Разрешённые origin для CORS                           |
-| `POSTGRES_DB`                 | Имя базы данных                                       |
-| `POSTGRES_USER`               | Пользователь PostgreSQL                               |
-| `POSTGRES_PASSWORD`           | Пароль PostgreSQL                                     |
-| `POSTGRES_HOST`               | Хост PostgreSQL (в Docker — `postgres`)               |
-| `POSTGRES_PORT`               | Порт PostgreSQL                                       |
-| `IMAGE_BACKEND`               | Имя Docker-образа backend                             |
-| `REDIS_URL`                   | Адрес Redis (в Compose — `redis://redis:6379/1`)      |
-| `MINIO_ROOT_USER`             | S3 access key для локального Silo                     |
-| `MINIO_ROOT_PASSWORD`         | S3 secret key для локального Silo                     |
-| `MINIO_BUCKET`                | Приватный bucket изображений                          |
+| Переменная                    | Назначение                                             |
+| ----------------------------- | ------------------------------------------------------ |
+| `DJANGO_SECRET_KEY`           | Секретный ключ Django                                  |
+| `DJANGO_DEBUG`                | Режим отладки (`true`/`false`)                         |
+| `DJANGO_ALLOWED_HOSTS`        | Разрешённые хосты через запятую                        |
+| `DJANGO_CORS_ALLOWED_ORIGINS` | Разрешённые origin для CORS                            |
+| `POSTGRES_DB`                 | Имя базы данных                                        |
+| `POSTGRES_USER`               | Пользователь PostgreSQL                                |
+| `POSTGRES_PASSWORD`           | Пароль PostgreSQL                                      |
+| `POSTGRES_HOST`               | Хост PostgreSQL (в Docker — `postgres`)                |
+| `POSTGRES_PORT`               | Порт PostgreSQL                                        |
+| `IMAGE_BACKEND`               | Имя Docker-образа backend                              |
+| `REDIS_URL`                   | Адрес Redis (в Compose — `redis://redis:6379/1`)       |
+| `MINIO_ROOT_USER`             | S3 access key для локального Silo                      |
+| `MINIO_ROOT_PASSWORD`         | S3 secret key для локального Silo                      |
+| `MINIO_BUCKET`                | Приватный bucket изображений                           |
 | `MINIO_ENDPOINT_URL`          | Внутренний адрес Silo для backend (`http://silo:9000`) |
-| `MINIO_PUBLIC_ENDPOINT_URL`   | Адрес Silo, доступный браузеру в подписанных ссылках  |
-| `MINIO_REGION`                | Регион S3 API (для локального Silo — `us-east-1`)     |
+| `MINIO_PUBLIC_ENDPOINT_URL`   | Адрес Silo, доступный браузеру в подписанных ссылках   |
+| `MINIO_REGION`                | Регион S3 API (для локального Silo — `us-east-1`)      |
 
 Значения по умолчанию в `.env.example` предназначены для локальной разработки.
 
@@ -345,10 +351,18 @@ Bucket закрытый. Подписанная ссылка действует 
 │   │   ├── organizations/
 │   │   ├── tournaments/
 │   │   ├── teams/
+│   │   ├── registrations/
+│   │   ├── schedule/
 │   │   ├── matches/
 │   │   ├── standings_stats/
+│   │   ├── discipline/
+│   │   ├── audit/
+│   │   ├── media_assets/
+│   │   ├── search/
 │   │   └── common/
-│   ├── config/                     настройки, маршруты, сборка API
+│   ├── bootstrap/                  сборка зависимостей и API
+│   ├── devtools/                   команды разработки и демо-данные
+│   ├── config/                     настройки и точки входа Django
 │   ├── Dockerfile
 │   ├── Pipfile
 │   ├── manage.py

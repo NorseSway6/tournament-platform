@@ -6,7 +6,6 @@ from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
 from apps.common.cache import cache_public_result
-from apps.common.pagination import paginate
 from apps.tournaments.presentation.api.schemas.public import TournamentListResponse, TournamentOut
 from apps.tournaments.presentation.api.schemas.standings import StandingsOut
 from apps.tournaments.presentation.api.schemas.types import StageKind
@@ -31,10 +30,9 @@ def list_tournaments(
     search: str | None = Query(None, max_length=200),
 ):
     """Возвращает страницу публичных турниров с фильтрами и поиском по названию"""
-    queryset = tournaments_operations.public_tournaments(
-        status=status, stage_kind=league, search=search
+    return tournaments_operations.public_tournaments(
+        status=status, stage_kind=league, search=search, page=page, page_size=page_size
     )
-    return paginate(queryset, page, page_size)
 
 
 @public_router.get(

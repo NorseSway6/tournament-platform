@@ -24,14 +24,6 @@ class OrganizerEntryOut(Schema):
     decision_comment: str
     status: TournamentEntryStatus
 
-    @staticmethod
-    def resolve_team(entry):
-        return entry.team
-
-    @staticmethod
-    def resolve_captain(entry):
-        return entry.team.captain
-
 
 class OrganizerTournamentOut(Schema):
     """Полное представление турнира для организаторских операций."""
@@ -113,18 +105,6 @@ class OrganizerGroupEntryOut(Schema):
     team_id: int
     team_name: str
     status: TournamentEntryStatus
-
-    @staticmethod
-    def resolve_team_id(item):
-        return item.entry.team_id
-
-    @staticmethod
-    def resolve_team_name(item):
-        return item.entry.team.name
-
-    @staticmethod
-    def resolve_status(item):
-        return item.entry.status
 
 
 class OrganizerGroupEntriesOut(Schema):

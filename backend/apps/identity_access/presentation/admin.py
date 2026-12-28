@@ -66,7 +66,7 @@ def _user_fieldsets_without_staff() -> tuple:
 
 
 def _user_role_summary(user: User):
-    """Displays unique role names without exposing their individual scopes."""
+    """Отображает уникальные имена ролей, не раскрывая их индивидуальные области действия."""
     roles = []
     if user.is_superuser or user.is_platform_admin:
         roles.append("Admin")
@@ -86,7 +86,7 @@ def _user_role_summary(user: User):
 
 
 def _with_role_contexts(queryset):
-    """Prefetches role relations shown by the summary in admin lists."""
+    """Предварительно загружает связи ролей, отображаемые в сводке в списках административного интерфейса."""
     return queryset.prefetch_related(
         "organization_memberships",
         "tournament_memberships",
@@ -96,7 +96,7 @@ def _with_role_contexts(queryset):
 
 
 class OrganizationMembershipUserInline(admin.TabularInline):
-    """Assigns the user organizer access to selected organizations."""
+    """Предоставляет пользователю доступ организатора к выбранным организациям"""
 
     model = OrganizationMember
     fk_name = "user"
@@ -107,7 +107,7 @@ class OrganizationMembershipUserInline(admin.TabularInline):
 
 
 class TournamentMembershipUserInline(admin.TabularInline):
-    """Assigns the user organizer access to selected tournaments."""
+    """Предоставляет пользователю доступ организатора к выбранным турнирам."""
 
     model = TournamentMember
     fk_name = "user"
@@ -118,7 +118,7 @@ class TournamentMembershipUserInline(admin.TabularInline):
 
 
 class CaptainTeamUserInline(admin.TabularInline):
-    """Creates or edits teams for which this user is the captain."""
+    """Создаёт или редактирует команды, в которых пользователь является капитаном."""
 
     model = Team
     fk_name = "captain"
@@ -128,7 +128,7 @@ class CaptainTeamUserInline(admin.TabularInline):
 
 
 class JudgeAssignmentUserInline(admin.TabularInline):
-    """Assigns this user to matches as an official and grants judge access."""
+    """Назначает пользователя на матчи в качестве официального лица и предоставляет доступ судьи."""
 
     model = MatchOfficial
     fk_name = "official"
@@ -138,7 +138,7 @@ class JudgeAssignmentUserInline(admin.TabularInline):
 
 
 class UserRoleAssignmentAdminMixin:
-    """Shows role assignment inlines only after the user record exists."""
+    """Отображает встроенные элементы для назначения ролей только после того, как запись пользователя будет создана."""
 
     inlines = (
         OrganizationMembershipUserInline,
@@ -148,7 +148,7 @@ class UserRoleAssignmentAdminMixin:
     )
 
     def get_inline_instances(self, request, obj=None):
-        """Avoids displaying linked-object forms on the user creation page."""
+        """Предотвращает отображение форм связанных объектов на странице создания пользователя."""
         if obj is None:
             return []
         return super().get_inline_instances(request, obj)
@@ -201,7 +201,7 @@ class AdminUserAdmin(UserRoleAssignmentAdminMixin, UserAdmin):
 
     @admin.display(description="Roles and scopes")
     def role_summary(self, obj):
-        """Shows this user's platform and domain-scoped roles."""
+        """Отображает роли пользователя, назначенные на уровне платформы или домена."""
         return _user_role_summary(obj)
 
     def save_model(self, request, obj, form, change):
@@ -252,11 +252,11 @@ class PlatformUserAdmin(UserRoleAssignmentAdminMixin, UserAdmin):
 
     @admin.display(description="Roles and scopes")
     def role_summary(self, obj):
-        """Shows this user's platform and domain-scoped roles."""
+        """Отображает роли пользователя, назначенные на уровне платформы или домена."""
         return _user_role_summary(obj)
 
     def save_model(self, request, obj, form, change):
-        """Keeps platform account flags out of this user form."""
+        """Исключает флаги учетной записи платформы из этой пользовательской формы."""
         obj.is_staff = False
         obj.is_superuser = False
         super().save_model(request, obj, form, change)

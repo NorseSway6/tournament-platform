@@ -6,12 +6,11 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
-from apps.common.pagination import paginate
 from apps.identity_access.presentation.api.dependencies import (
+    actor_context,
     optional_access_token_user,
-    request_user_id,
 )
-from apps.matches.presentation.api.access import judge_auth, require_judge_match
+from apps.matches.presentation.api.access import judge_auth
 from apps.matches.presentation.api.schemas.events import (
     MatchEventAppendOut,
     MatchEventCreate,
@@ -19,7 +18,7 @@ from apps.matches.presentation.api.schemas.events import (
 )
 from apps.matches.presentation.api.schemas.public import MatchDetailOut, MatchPage, TodayOut
 from apps.matches.presentation.api.schemas.types import MatchStatus
-from bootstrap.container import matches_operations, tournaments_operations
+from bootstrap.container import match_commands, matches_operations, tournaments_operations
 
 public_router = Router(tags=["Matches"])
 matches_router = Router(tags=["Matches"])
@@ -51,7 +50,9 @@ def list_tournament_matches(
         raise HttpError(404, "Tournament not found")
     if date_from and date_to and date_from > date_to:
         raise HttpError(422, "date_from must be earlier than or equal to date_to")
-    queryset = matches_operations.public_matches(
+    return matches_operations.public_matches(
+        page=page,
+        page_size=page_size,
         tournament_id=tournament.id,
         status=status,
         team_id=team,
@@ -61,8 +62,6 @@ def list_tournament_matches(
         date_from=date_from,
         date_to=date_to,
     )
-    result = paginate(queryset, page, page_size)
-    return result
 
 
 @matches_router.get(
@@ -128,8 +127,5 @@ def list_match_events(
 )
 def post_match_event(request: HttpRequest, match_id: int, payload: MatchEventCreate):
     """Добавляет или идемпотентно повторяет событие и возвращает новый счёт."""
-    require_judge_match(request, match_id)
-    result, created = matches_operations.append_match_event(
-        match_id, request_user_id(request), payload.model_dump()
-    )
+    result, created = match_commands.append(actor_context(request), match_id, payload.model_dump())
     return (201 if created else 200, result)

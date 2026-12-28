@@ -32,10 +32,6 @@ class EntryCaptainOut(Schema):
     id: int
     name: str
 
-    @staticmethod
-    def resolve_name(user) -> str:
-        return user.display_name or user.get_full_name() or user.username
-
 
 class RoundSummary(Schema):
     """Краткие сведения о туре этапа."""
