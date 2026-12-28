@@ -19,6 +19,7 @@ export function LineupPage() {
     queryKey: ["match", matchId],
     queryFn: () => publicApi.match(matchId),
     retry: false,
+    refetchInterval: 10_000,
   });
 
   const [selected, setSelected] = useState<Set<number> | null>(null);
@@ -36,6 +37,11 @@ export function LineupPage() {
 
   const submit = useMutation({
     mutationFn: async () => {
+      // Проверяем свежий статус до обоих запросов, даже если экран давно открыт.
+      const currentMatch = await match.refetch();
+      if (currentMatch.error || currentMatch.data?.status !== "lineups_open") {
+        throw new Error("Приём заявок на матч закрыт или статус не удалось проверить.");
+      }
       const ids = [...(selected ?? [])];
       await captainApi.saveLineup(matchId, {
         players: ids.map((id) => ({
@@ -67,8 +73,8 @@ export function LineupPage() {
     );
   const data = lineup.data!;
   const m = match.data;
-  const matchOpen = !m || ["scheduled", "lineups_open"].includes(m.status);
-  const editable = matchOpen && ["draft", "rejected"].includes(data.status);
+  const matchOpen = !match.error && m?.status === "lineups_open";
+  const editable = matchOpen && !submit.isPending && ["draft", "rejected"].includes(data.status);
   const sel = selected ?? new Set<number>();
 
   const toggle = (id: number) => {
@@ -110,9 +116,16 @@ export function LineupPage() {
       {data.status === "rejected" && (
         <div className="alert alert-error">Заявка отклонена организатором. Исправьте состав и отправьте снова.</div>
       )}
-      {!matchOpen && data.status === "draft" && (
-        <div className="alert alert-warn">Матч уже начался — заявку на него подать нельзя.</div>
-      )}
+      {match.error && <ErrorBox error={match.error} onRetry={() => match.refetch()} />}
+      <div className={`alert ${matchOpen ? "alert-success" : "alert-warn"}`}>
+        {match.isLoading
+          ? "Проверяем, открыт ли приём заявок…"
+          : matchOpen
+            ? "Приём заявок на матч открыт."
+            : m?.status === "scheduled" || m?.status === "postponed"
+              ? "Приём заявок ещё не открыт. Ожидайте открытия организатором."
+              : "Приём заявок на матч закрыт."}
+      </div>
 
       <section className="card stack-sm">
         <div className="row-between">
@@ -177,14 +190,14 @@ export function LineupPage() {
         </div>
       </section>
 
-      {editable && (
+      {(editable || submit.isPending || submit.error) && (
         <>
           {problem && <div className="hint">{problem}</div>}
           <FormError error={submit.error} />
           <div>
             <button
               className="btn btn-lg"
-              disabled={!!problem || submit.isPending}
+              disabled={!editable || !!problem || submit.isPending}
               onClick={() => submit.mutate()}
             >
               {submit.isPending ? "Отправляю…" : "Отправить заявку на матч"}

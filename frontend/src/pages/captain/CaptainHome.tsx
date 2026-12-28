@@ -101,7 +101,7 @@ export function CaptainHome() {
                 <MatchRow match={m} to={`/captain/matches/${m.id}`} />
               </div>
             ))}
-            <span className="hint">Нажмите на матч, чтобы заявить состав.</span>
+            <span className="hint">Подача состава доступна в статусе «Приём заявок».</span>
           </div>
         </section>
       )}
@@ -141,7 +141,7 @@ function TodayMatchCard({ match }: { match: Match }) {
       <div className="row" style={{ justifyContent: "center" }}>
         <Link to={`/captain/matches/${match.id}`} className="btn">
           {lineup.data && ["draft", "rejected"].includes(lineup.data.status) &&
-          ["scheduled", "lineups_open"].includes(match.status)
+          match.status === "lineups_open"
             ? "Заявить состав на матч"
             : "Заявка на матч"}
         </Link>
@@ -149,6 +149,9 @@ function TodayMatchCard({ match }: { match: Match }) {
           Страница матча
         </Link>
       </div>
+      <span className="hint center">
+        {match.status === "lineups_open" ? "Приём заявок открыт" : "Приём заявок закрыт"}
+      </span>
     </div>
   );
 }

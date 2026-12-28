@@ -3,16 +3,18 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage } from "../../api/client";
 import { judgeApi, publicApi } from "../../api/endpoints";
-import type { EventType, JudgeLineups, MatchDetail, MatchEvent, MatchEventFields } from "../../api/types";
+import type { GoalKind, JudgeLineups, MatchDetail, MatchEvent, MatchEventAppendOut, MatchEventFields, Period } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
-import { EVENT_LABEL, EventFeed, visibleEvents } from "../../components/match";
+import { eventLabel, EventFeed, visibleEvents } from "../../components/match";
 import { ErrorBox, FormError, MatchStatusBadge, Modal, Spinner } from "../../components/ui";
 import { MATCH_STATUS, formatDateTime, scoreText, teamName } from "../../lib/format";
 import { deviceId, uuid } from "../../lib/misc";
+import { GOAL_KIND_LABEL, PERIOD_LABEL, mergeProtocolEvents } from "../../lib/protocol";
 
 const RENEW_MS = 40_000;
 
-type Picking = { type: EventType; entryId: number | null };
+type Picking = { type: "shot" | "yellow" | "red"; entryId: number | null };
+type EventInput = Omit<MatchEventFields, "id" | "device_id" | "client_seq">;
 
 /** Экран протокола судьи (по мобильному макету из Wireframes). */
 export function ProtocolPage() {
@@ -40,9 +42,11 @@ export function ProtocolPage() {
   const [deleting, setDeleting] = useState<MatchEvent | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [selectedPeriod, setSelectedPeriod] = useState<Period | null>(null);
 
   const m = match.data;
   const status = m?.status;
+  const period = selectedPeriod ?? m?.events.slice().reverse().find((e) => !e.voided && e.period)?.period ?? "first_half";
 
   // Номер события для этого устройства продолжает уже отправленные.
   useEffect(() => {
@@ -123,13 +127,12 @@ export function ProtocolPage() {
     [matchId, acquire],
   );
 
-  const afterEvent = (res: { event: MatchEvent; home_score: number | null; away_score: number | null }) => {
+  const afterEvent = async (res: MatchEventAppendOut) => {
+    // Останавливаем старый опрос: его ответ не должен затереть новое событие.
+    await qc.cancelQueries({ queryKey: ["match", matchId] });
     qc.setQueryData<MatchDetail>(["match", matchId], (old) => {
       if (!old) return old;
-      let events = [...old.events, res.event];
-      if (res.event.type === "void") {
-        events = events.map((e) => (e.id === res.event.target_event_id ? { ...e, voided: true } : e));
-      }
+      const events = mergeProtocolEvents(old.events, [res.event, ...res.generated_events]);
       return { ...old, events, home_score: res.home_score, away_score: res.away_score };
     });
   };
@@ -153,34 +156,34 @@ export function ProtocolPage() {
       refreshMe();
     });
 
-  const addEvent = (type: EventType, entryId: number | null, entryPlayerId: number | null) =>
+  const addEvent = (fields: EventInput) =>
     run(async () => {
       const res = await send({
-        type,
-        entry_id: entryId,
-        entry_player_id: entryPlayerId,
+        ...fields,
         clock_ms: Math.min(elapsedMs, 7_200_000),
       });
-      afterEvent(res);
+      await afterEvent(res);
+      if (fields.period) setSelectedPeriod(fields.period);
       setPicking(null);
     });
 
   const deleteEvent = (e: MatchEvent) =>
     run(async () => {
       const res = await send({ type: "void", target_event_id: e.id });
-      afterEvent(res);
+      await afterEvent(res);
       setDeleting(null);
     });
 
   const finishMatch = () =>
     run(async () => {
       if (status === "live") {
-        const res = await send({ type: "finish", clock_ms: Math.min(elapsedMs, 7_200_000) });
-        afterEvent(res);
+        const res = await send({ type: "finish", period, clock_ms: Math.min(elapsedMs, 7_200_000) });
+        await afterEvent(res);
         setMatchData({ status: "finished" });
       }
       const token = lease.current ?? (await acquire());
       const confirmed = await judgeApi.confirm(matchId, token);
+      await qc.cancelQueries({ queryKey: ["match", matchId] });
       setMatchData({
         status: confirmed.status,
         home_score: confirmed.home_score,
@@ -244,6 +247,9 @@ export function ProtocolPage() {
           </div>
         ) : null}
         <FormError error={actionError} />
+        {status === "live" && lineups.error && (
+          <ErrorBox error={lineups.error} onRetry={() => lineups.refetch()} />
+        )}
 
         {(status === "scheduled" || status === "lineups_open") && (
           <>
@@ -259,23 +265,23 @@ export function ProtocolPage() {
             <div className="actions-grid">
               <button
                 className="action-btn"
-                disabled={busy || !teams.length}
-                onClick={() => setPicking({ type: "goal", entryId: null })}
+                disabled={busy || !teams.length || !lineups.data}
+                onClick={() => { setActionError(null); setPicking({ type: "shot", entryId: null }); }}
               >
-                <span className="ic">⚽</span>Гол
+                <span className="ic" aria-hidden="true">⚽</span>Гол
               </button>
               <button
                 className="action-btn"
-                disabled={busy || !teams.length}
-                onClick={() => setPicking({ type: "yellow", entryId: null })}
+                disabled={busy || !teams.length || !lineups.data}
+                onClick={() => { setActionError(null); setPicking({ type: "yellow", entryId: null }); }}
               >
                 <span className="card-icon yellow" />
                 Жёлтая
               </button>
               <button
                 className="action-btn"
-                disabled={busy || !teams.length}
-                onClick={() => setPicking({ type: "red", entryId: null })}
+                disabled={busy || !teams.length || !lineups.data}
+                onClick={() => { setActionError(null); setPicking({ type: "red", entryId: null }); }}
               >
                 <span className="card-icon red" />
                 Красная
@@ -334,9 +340,10 @@ export function ProtocolPage() {
           lineups={lineups.data}
           busy={busy}
           minute={minute}
+          initialPeriod={period}
           onPickTeam={(entryId) => setPicking({ ...picking, entryId })}
-          onPick={(playerId) => addEvent(picking.type, picking.entryId, playerId)}
-          onClose={() => setPicking(null)}
+          onPick={addEvent}
+          onClose={() => !busy && setPicking(null)}
           error={actionError}
         />
       )}
@@ -357,7 +364,7 @@ export function ProtocolPage() {
           }
         >
           <p style={{ margin: 0 }}>
-            {EVENT_LABEL[deleting.type]}
+            {eventLabel(deleting)}
             {deleting.player ? ` — ${deleting.player.name}` : ""}. Счёт будет пересчитан.
           </p>
         </Modal>
@@ -379,6 +386,17 @@ export function ProtocolPage() {
           }
         >
           <div className="stack-sm">
+            {status === "live" && (
+              <div className="field">
+                <label htmlFor="finish-period">Период завершения</label>
+                <select id="finish-period" className="select" value={period} disabled={busy}
+                  onChange={(e) => setSelectedPeriod(e.target.value as Period)}>
+                  {(Object.entries(PERIOD_LABEL) as [Period, string][]).map(([value, name]) => (
+                    <option key={value} value={value}>{name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="center" style={{ fontSize: 18 }}>
               {teamName(m, "home")} <b style={{ fontSize: 28, margin: "0 10px" }}>{scoreText(m)}</b>{" "}
               {teamName(m, "away")}
@@ -404,6 +422,7 @@ function PickModal({
   lineups,
   busy,
   minute,
+  initialPeriod,
   onPickTeam,
   onPick,
   onClose,
@@ -414,25 +433,87 @@ function PickModal({
   lineups: JudgeLineups | undefined;
   busy: boolean;
   minute: number;
+  initialPeriod: Period;
   onPickTeam: (entryId: number | null) => void;
-  onPick: (entryPlayerId: number) => void;
+  onPick: (fields: EventInput) => void;
   onClose: () => void;
   error: unknown;
 }) {
-  const label = EVENT_LABEL[picking.type] ?? picking.type;
+  const label = picking.type === "shot" ? "Гол" : picking.type === "yellow" ? "Жёлтая карточка" : "Красная карточка";
+  const isCard = picking.type !== "shot";
+  const [period, setPeriod] = useState<Period>(picking.type === "shot" && initialPeriod === "penalties" ? "second_half" : initialPeriod);
+  const [goalKind, setGoalKind] = useState<GoalKind>("open_play");
+  const [reasonCode, setReasonCode] = useState("");
+  const [reasonNote, setReasonNote] = useState("");
+  const reasons = lineups?.card_reason_options.filter((r) => r.card_type === picking.type && r.enabled) ?? [];
+  const validReason = !isCard || (reasons.some((r) => r.code === reasonCode) && (reasonCode !== "other" || !!reasonNote.trim()));
   const teams = [match.home_entry, match.away_entry].filter(Boolean) as NonNullable<MatchDetail["home_entry"]>[];
   const team = lineups?.items.find((i) => i.entry_id === picking.entryId);
   const players = team?.players.slice().sort((a, b) => a.number - b.number) ?? [];
   // Если капитан не подал заявку на матч, бэкенд отдаёт весь состав команды в турнире.
   const fromRoster = team && team.status === null;
+  const pickPlayer = (entryPlayerId: number) => {
+    if (busy || !validReason || !picking.entryId) return;
+    onPick({
+      type: picking.type,
+      entry_id: picking.entryId,
+      entry_player_id: entryPlayerId,
+      period,
+      ...(isCard
+        ? { reason_code: reasonCode, ...(reasonCode === "other" ? { reason_note: reasonNote.trim() } : {}) }
+        : { shot_outcome: "goal", goal_kind: goalKind }),
+    });
+  };
 
   return (
     <Modal title={`${label} · ${minute}-я минута`} onClose={onClose}>
+      <div className="stack-sm" style={{ marginBottom: 16 }}>
+        <div className="field">
+          <label htmlFor="event-period">Период</label>
+          <select id="event-period" className="select" value={period} disabled={busy}
+            onChange={(e) => setPeriod(e.target.value as Period)}>
+            {(Object.entries(PERIOD_LABEL) as [Period, string][])
+              .filter(([value]) => isCard || value !== "penalties")
+              .map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+        </div>
+        {!isCard && (
+          <div className="field">
+            <label htmlFor="goal-kind">Как забит гол</label>
+            <select id="goal-kind" className="select" value={goalKind} disabled={busy}
+              onChange={(e) => setGoalKind(e.target.value as GoalKind)}>
+              {/* Пенальти требует отдельного назначения и связанного удара в расширенном протоколе. */}
+              {(Object.entries(GOAL_KIND_LABEL) as [GoalKind, string][])
+                .filter(([value]) => value !== "penalty")
+                .map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            </select>
+          </div>
+        )}
+        {isCard && (
+          <div className="field">
+            <label htmlFor="card-reason">Причина карточки</label>
+            <select id="card-reason" className="select" value={reasonCode} disabled={busy}
+              onChange={(e) => { setReasonCode(e.target.value); setReasonNote(""); }}>
+              <option value="">Выберите причину</option>
+              {reasons.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}
+            </select>
+            {!reasons.length && <span className="hint">Причины недоступны. Обновите данные составов.</span>}
+          </div>
+        )}
+        {isCard && reasonCode === "other" && (
+          <div className="field">
+            <label htmlFor="card-note">Пояснение (обязательно)</label>
+            <textarea id="card-note" className="textarea" maxLength={500} value={reasonNote}
+              disabled={busy} onChange={(e) => setReasonNote(e.target.value)} />
+          </div>
+        )}
+        <span className="hint">Выберите команду и игрока — событие сохранится.</span>
+      </div>
       {picking.entryId === null ? (
         <div className="stack-sm">
           <span className="label">Команда</span>
           {teams.map((t) => (
-            <button key={t.id} className="choice" onClick={() => onPickTeam(t.id)}>
+            <button key={t.id} className="choice" disabled={busy} onClick={() => onPickTeam(t.id)}>
               <b>{t.team.name}</b>
             </button>
           ))}
@@ -441,7 +522,7 @@ function PickModal({
         <div className="stack-sm">
           <div className="row-between">
             <span className="label">Игрок — {teams.find((t) => t.id === picking.entryId)?.team.name}</span>
-            <button className="btn btn-sm btn-ghost" onClick={() => onPickTeam(null)}>
+            <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onPickTeam(null)}>
               ← Команда
             </button>
           </div>
@@ -454,8 +535,8 @@ function PickModal({
                 <button
                   key={p.entry_player_id}
                   className="choice"
-                  disabled={busy}
-                  onClick={() => onPick(p.entry_player_id)}
+                  disabled={busy || !validReason}
+                  onClick={() => pickPlayer(p.entry_player_id)}
                 >
                   <span className="no">{p.number}</span>
                   <span>

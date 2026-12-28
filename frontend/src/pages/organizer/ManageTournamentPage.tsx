@@ -327,6 +327,17 @@ function EntriesTab({ entries, tournament }: { entries: OrganizerEntry[]; tourna
 
 function MatchesTab({ tournament, accepted }: { tournament: OrganizerTournament; accepted: OrganizerEntry[] }) {
   const [creating, setCreating] = useState(false);
+  const qc = useQueryClient();
+  const openLineups = useMutation({
+    mutationFn: (matchId: number) => organizerApi.openLineups(matchId),
+    onSuccess: async (match) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["tournament", tournament.id, "matches"] }),
+        qc.invalidateQueries({ queryKey: ["match", match.id] }),
+        qc.invalidateQueries({ queryKey: ["captain", "today"] }),
+      ]);
+    },
+  });
   const matches = useQuery({
     queryKey: ["tournament", tournament.id, "matches", "organizer"],
     queryFn: () => organizerApi.matches(tournament.id),
@@ -347,8 +358,27 @@ function MatchesTab({ tournament, accepted }: { tournament: OrganizerTournament;
         <div className="alert alert-warn">Чтобы создать матч, нужно принять хотя бы две команды.</div>
       )}
       <QueryView query={matches}>
-        {(data) => <MatchDayList matches={data} emptyText="Матчей пока нет. Создайте первый матч." />}
+        {(data) => (
+          <MatchDayList
+            matches={data}
+            emptyText="Матчей пока нет. Создайте первый матч."
+            actionsFor={(m) => ["scheduled", "postponed"].includes(m.status) ? (
+              <div style={{ padding: "0 16px 12px" }}>
+                <button
+                  className="btn btn-sm btn-outline"
+                  disabled={openLineups.isPending}
+                  onClick={() => openLineups.mutate(m.id)}
+                  aria-label={`Открыть приём заявок: матч №${m.id}`}
+                >
+                  {openLineups.isPending && openLineups.variables === m.id
+                    ? "Открываю…" : "Открыть приём заявок"}
+                </button>
+              </div>
+            ) : null}
+          />
+        )}
       </QueryView>
+      <FormError error={openLineups.error} />
       {creating && (
         <CreateMatchModal tournament={tournament} accepted={accepted} onClose={() => setCreating(false)} />
       )}

@@ -146,6 +146,8 @@ export const organizerApi = {
       method: "POST",
       body: data,
     }),
+  openLineups: (matchId: number) =>
+    request<OrganizerMatch>(`/organizer/matches/${matchId}/open-lineups`, { method: "POST" }),
   setOfficials: (matchId: number, officials: { official_id: number; role: OfficialRole }[]) =>
     request<OfficialsOut>(`/organizer/matches/${matchId}/officials`, {
       method: "PUT",
