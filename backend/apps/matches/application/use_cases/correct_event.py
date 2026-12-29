@@ -101,10 +101,8 @@ class CorrectMatchEvent:
                 }
                 context = repo.validation_context(match, data)
                 self.policy.validate_replacement_players(replacement, context.player_entries)
-                if replacement["type"] not in ("yellow", "red", "sub"):
-                    self.validator.validate_play(context, data)
-                    repo.validate_card(match_id, data)
-                    self.validator.validate_revision(context, data)
+                self.validator.validate_play(context, data)
+                self.validator.validate_revision(context, data)
             void_id = repo.append_void(match_id, target.id)
             generated = []
             if target.type == "penalty_awarded":

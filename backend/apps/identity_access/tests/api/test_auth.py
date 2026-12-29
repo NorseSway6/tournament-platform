@@ -1,4 +1,3 @@
-import json
 from datetime import timedelta
 
 import pytest
@@ -17,19 +16,9 @@ pytestmark = pytest.mark.django_db
 PASSWORD = "A-private-example-42!"
 
 
-def post(client, endpoint, payload):
-    return client.post(
-        f"/api/v1/auth/{endpoint}", json.dumps(payload), content_type="application/json"
-    )
-
-
-def bearer(token):
-    return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
-
-
-def test_registration_login_rotation_and_logout(client):
+def test_registration_login_rotation_and_logout(client, post, bearer):
     data = {"username": "identity-pilot", "email": " PILOT@example.com ", "password": PASSWORD}
-    response = post(client, "register", data)
+    response = post("register", data)
     assert response.status_code == 201
     tokens = response.json()
     user = User.objects.get(username=data["username"])
@@ -39,29 +28,29 @@ def test_registration_login_rotation_and_logout(client):
     assert tokens["expires_in"] == 900
     assert not TokenSession.objects.filter(refresh_token_hash=tokens["refresh_token"]).exists()
     assert client.get("/api/v1/me", **bearer(tokens["access_token"])).status_code == 200
-    assert post(client, "register", data).status_code == 409
-    assert post(client, "login", {"identifier": user.email, "password": "wrong"}).status_code == 401
-    login = post(client, "login", {"identifier": user.email.upper(), "password": PASSWORD})
+    assert post("register", data).status_code == 409
+    assert post("login", {"identifier": user.email, "password": "wrong"}).status_code == 401
+    login = post("login", {"identifier": user.email.upper(), "password": PASSWORD})
     assert login.status_code == 200
     old = login.json()
-    rotated = post(client, "refresh", {"refresh_token": old["refresh_token"]})
+    rotated = post("refresh", {"refresh_token": old["refresh_token"]})
     assert rotated.status_code == 200
     new = rotated.json()
     assert old["refresh_token"] != new["refresh_token"]
-    assert post(client, "refresh", {"refresh_token": old["refresh_token"]}).status_code == 401
-    assert post(client, "logout", {"refresh_token": new["refresh_token"]}).status_code == 204
+    assert post("refresh", {"refresh_token": old["refresh_token"]}).status_code == 401
+    assert post("logout", {"refresh_token": new["refresh_token"]}).status_code == 204
     assert client.get("/api/v1/me", **bearer(new["access_token"])).status_code == 401
-    assert post(client, "refresh", {"refresh_token": new["refresh_token"]}).status_code == 401
+    assert post("refresh", {"refresh_token": new["refresh_token"]}).status_code == 401
 
 
-def test_profile_role_context_and_inactive_user(client):
+def test_profile_role_context_and_inactive_user(client, post, bearer):
     user = User.objects.create_user(
         username="captain-organizer", email="co@example.com", password=PASSWORD
     )
     team = Team.objects.create(name="Pilot", captain=user)
     organization = Organization.objects.create(name="Pilot org", slug="pilot-org")
     OrganizationMember.objects.create(organization=organization, user=user, role="organizer")
-    token = post(client, "login", {"identifier": user.username, "password": PASSWORD}).json()[
+    token = post("login", {"identifier": user.username, "password": PASSWORD}).json()[
         "access_token"
     ]
     result = client.get("/api/v1/me", **bearer(token))
@@ -77,18 +66,18 @@ def test_profile_role_context_and_inactive_user(client):
     assert client.get("/api/v1/me").status_code == 401
 
 
-def test_avatar_validation_and_deletion(client):
+def test_avatar_validation_and_deletion(client, post, bearer):
     user = User.objects.create_user(
         username="avatar-pilot", email="avatar@example.com", password=PASSWORD
     )
-    token = post(client, "login", {"identifier": user.username, "password": PASSWORD}).json()[
+    token = post("login", {"identifier": user.username, "password": PASSWORD}).json()[
         "access_token"
     ]
     assert client.delete("/api/v1/me/avatar", **bearer(token)).status_code == 204
     assert client.delete("/api/v1/me/avatar").status_code == 401
 
 
-def test_existing_signed_session_and_judge_context(client):
+def test_existing_signed_session_and_judge_context(client, bearer):
     user = User.objects.create_user(username="old-judge", email="judge@example.com")
     organization = Organization.objects.create(name="Judge org", slug="judge-org")
     tournament = Tournament.objects.create(organization=organization, name="Cup", slug="cup")
@@ -116,14 +105,10 @@ def test_existing_signed_session_and_judge_context(client):
     assert roles["organizer"]["organizations"][0]["id"] == organization.pk
 
 
-def test_registration_requires_contact_and_valid_password(client):
-    assert (
-        post(client, "register", {"username": "contactless", "password": PASSWORD}).status_code
-        == 422
-    )
+def test_registration_requires_contact_and_valid_password(client, post):
+    assert post("register", {"username": "contactless", "password": PASSWORD}).status_code == 422
     assert (
         post(
-            client,
             "register",
             {"username": "weak", "password": "password", "email": "weak@example.com"},
         ).status_code
