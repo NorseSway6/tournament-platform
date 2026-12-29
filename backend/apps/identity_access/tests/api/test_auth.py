@@ -38,7 +38,9 @@ def test_registration_login_rotation_and_logout(client, post, bearer):
     new = rotated.json()
     assert old["refresh_token"] != new["refresh_token"]
     assert post("refresh", {"refresh_token": old["refresh_token"]}).status_code == 401
-    assert post("logout", {"refresh_token": new["refresh_token"]}).status_code == 204
+    logout = post("logout", {"refresh_token": new["refresh_token"]})
+    assert logout.status_code == 204
+    assert logout.content == b""
     assert client.get("/api/v1/me", **bearer(new["access_token"])).status_code == 401
     assert post("refresh", {"refresh_token": new["refresh_token"]}).status_code == 401
 

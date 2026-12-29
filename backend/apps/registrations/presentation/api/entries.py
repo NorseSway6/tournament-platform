@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import Router
+from ninja import Router, Status
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -39,4 +39,4 @@ def create_tournament_entry(request: HttpRequest, tournament_id: int, payload: E
     entry = registrations_operations.create_captain_tournament_entry(
         request_user_id(request), tournament_id, payload.team_id
     )
-    return 201, entry
+    return Status(201, entry)

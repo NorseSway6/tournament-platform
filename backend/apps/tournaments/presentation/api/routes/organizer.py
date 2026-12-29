@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import Query, Router
+from ninja import Query, Router, Status
 
 from apps.common.api_errors import api_response
 from apps.tournaments.presentation.api.access import (
@@ -60,7 +60,7 @@ def organizer_tournament_create(request: HttpRequest, payload: OrganizerTourname
     """Создает турнир в рамках указанной организации"""
     require_organizer_organization(request, payload.organization_id)
     tournament = tournaments_operations.create_organizer_tournament(payload.model_dump())
-    return 201, tournament
+    return Status(201, tournament)
 
 
 @organizer_router.get(
@@ -98,7 +98,7 @@ def organizer_tournament_delete(request: HttpRequest, tournament_id: int):
     """Удаляет турнир, если для него ещё нет заявок и матчей."""
     require_organizer_tournament(request, tournament_id)
     tournaments_operations.delete_organizer_tournament(tournament_id)
-    return 204, None
+    return Status(204, None)
 
 
 @organizer_router.post(
@@ -178,7 +178,7 @@ def organizer_stage_create(request: HttpRequest, tournament_id: int, payload: St
     """Создаёт этап турнира."""
     require_organizer_tournament(request, tournament_id)
     stage = tournaments_operations.create_organizer_stage(tournament_id, payload.model_dump())
-    return 201, stage
+    return Status(201, stage)
 
 
 @organizer_router.patch(
@@ -203,7 +203,7 @@ def organizer_stage_delete(request: HttpRequest, stage_id: int):
     """Удаляет этап, если на него не ссылаются матчи."""
     require_organizer_stage(request, stage_id)
     tournaments_operations.delete_organizer_stage(stage_id)
-    return 204, None
+    return Status(204, None)
 
 
 @organizer_router.get(
@@ -227,7 +227,7 @@ def organizer_group_create(request: HttpRequest, stage_id: int, payload: GroupWr
     """Создаёт группу внутри этапа типа groups."""
     require_organizer_stage(request, stage_id)
     group = tournaments_operations.create_organizer_group(stage_id, payload.model_dump())
-    return 201, group
+    return Status(201, group)
 
 
 @organizer_router.patch(
@@ -252,7 +252,7 @@ def organizer_group_delete(request: HttpRequest, group_id: int):
     """Удаляет группу, если на неё не ссылаются матчи."""
     require_organizer_group(request, group_id)
     tournaments_operations.delete_organizer_group(group_id)
-    return 204, None
+    return Status(204, None)
 
 
 @organizer_router.get(
@@ -302,7 +302,7 @@ def organizer_round_create(request: HttpRequest, stage_id: int, payload: RoundWr
     """Создаёт тур внутри этапа."""
     require_organizer_stage(request, stage_id)
     round_obj = tournaments_operations.create_organizer_round(stage_id, payload.model_dump())
-    return 201, round_obj
+    return Status(201, round_obj)
 
 
 @organizer_router.patch(
@@ -327,4 +327,4 @@ def organizer_round_delete(request: HttpRequest, round_id: int):
     """Удаляет тур, если на него не ссылаются матчи."""
     require_organizer_round(request, round_id)
     tournaments_operations.delete_organizer_round(round_id)
-    return 204, None
+    return Status(204, None)

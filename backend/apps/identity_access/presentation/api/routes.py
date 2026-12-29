@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import File, Router, UploadedFile
+from ninja import File, Router, Status, UploadedFile
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -29,7 +29,7 @@ router = Router(tags=["Identity"])
 def register_user(request: HttpRequest, payload: AuthRegisterIn):
     """Создаёт обычную учетную запись и сразу выдаёт пару токенов."""
     try:
-        return 201, auth_use_cases.register(payload.model_dump())
+        return Status(201, auth_use_cases.register(payload.model_dump()))
     except InvalidRegistrationError as error:
         raise DomainValidationError(str(error)) from error
 
@@ -68,7 +68,7 @@ def refresh(request: HttpRequest, payload: RefreshTokenIn):
 def logout(request: HttpRequest, payload: RefreshTokenIn):
     """Отзывает refresh-сессию и все выпущенные для неё access-токены."""
     auth_use_cases.logout(payload.refresh_token)
-    return 204, None
+    return Status(204, None)
 
 
 @router.get(
@@ -106,4 +106,4 @@ def put_profile_photo(request: HttpRequest, file: UploadedFile = File(...)):
 def delete_profile_photo(request: HttpRequest):
     """Удаляет фото текущего аккаунта или связанного с ним игрока."""
     profile_use_cases.set_photo(request_user_id(request), None)
-    return 204, None
+    return Status(204, None)

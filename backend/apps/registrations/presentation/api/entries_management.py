@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import File, Router, UploadedFile
+from ninja import File, Router, Status, UploadedFile
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -59,7 +59,7 @@ def delete_entry_player_photo(request: HttpRequest, entry_id: int, entry_player_
         )
     except PermissionError as error:
         raise HttpError(403, str(error)) from error
-    return 204, None
+    return Status(204, None)
 
 
 @captain_router.get(

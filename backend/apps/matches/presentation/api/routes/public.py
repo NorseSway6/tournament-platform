@@ -2,7 +2,7 @@ from datetime import date as date_type
 
 from django.http import HttpRequest
 from django.utils import timezone as django_timezone
-from ninja import Query, Router
+from ninja import Query, Router, Status
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -128,4 +128,4 @@ def list_match_events(
 def post_match_event(request: HttpRequest, match_id: int, payload: MatchEventCreate):
     """Добавляет или идемпотентно повторяет событие и возвращает новый счёт."""
     result, created = match_commands.append(actor_context(request), match_id, payload.model_dump())
-    return (201 if created else 200, result)
+    return Status(201 if created else 200, result)

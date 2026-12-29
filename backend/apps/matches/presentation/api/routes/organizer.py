@@ -1,7 +1,7 @@
 from datetime import date as date_type
 
 from django.http import HttpRequest
-from ninja import Query, Router
+from ninja import Query, Router, Status
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -36,7 +36,7 @@ def organizer_match_create(
     """Создаёт матч в этапе турнира организации-организатора."""
     require_organizer_tournament(request, tournament_id)
     match = schedule_operations.create_organizer_match(tournament_id, payload.model_dump())
-    return 201, match
+    return Status(201, match)
 
 
 @organizer_router.get(

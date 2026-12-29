@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import Router
+from ninja import Router, Status
 
 from apps.common.api_errors import api_response
 from apps.identity_access.presentation.api.dependencies import actor_context
@@ -81,7 +81,7 @@ def organizer_venue_create(request: HttpRequest, organization_id: int, payload: 
     """Создает площадку в рамках выбранной организации."""
     require_organizer_organization(request, organization_id)
     venue = schedule_operations.create_organizer_venue(organization_id, payload.model_dump())
-    return 201, venue
+    return Status(201, venue)
 
 
 @organizer_router.get(
@@ -119,7 +119,7 @@ def organizer_venue_delete(request: HttpRequest, organization_id: int, venue_id:
     """Удаляет площадку, связанные матчи остаются без площадки."""
     require_organizer_organization(request, organization_id)
     schedule_operations.delete_organizer_venue(organization_id, venue_id)
-    return 204, None
+    return Status(204, None)
 
 
 @organizer_router.get(

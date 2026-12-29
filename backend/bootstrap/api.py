@@ -3,7 +3,7 @@ from typing import Literal
 
 from django.db import DatabaseError, connection
 from django.http import Http404
-from ninja import NinjaAPI, Schema
+from ninja import NinjaAPI, Schema, Status
 from ninja.errors import AuthenticationError, HttpError, ValidationError
 
 from apps.common.api_errors import (
@@ -119,11 +119,14 @@ def readiness_check(request):
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
     except DatabaseError:
-        return 503, {
-            "code": "service_unavailable",
-            "message": "Database is unavailable",
-            "problems": None,
-        }
+        return Status(
+            503,
+            {
+                "code": "service_unavailable",
+                "message": "Database is unavailable",
+                "problems": None,
+            },
+        )
     return {"status": "ok", "database": "ok"}
 
 

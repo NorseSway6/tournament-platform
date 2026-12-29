@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import Router
+from ninja import Router, Status
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -60,7 +60,7 @@ def organization_create(request: HttpRequest, payload: OrganizationCreateIn):
     organization = organizations_operations.create_organization(
         payload.model_dump(), creator_id=request_user_id(request)
     )
-    return 201, organization
+    return Status(201, organization)
 
 
 @router.get(
@@ -88,7 +88,7 @@ def organization_member_add(
     member, created = organizations_operations.add_organization_member(
         organization_id, payload.identifier, payload.role
     )
-    return (201 if created else 200), member
+    return Status(201 if created else 200, member)
 
 
 @router.delete(
@@ -100,7 +100,7 @@ def organization_member_remove(request: HttpRequest, organization_id: int, membe
     """Удаляет участника, запрещая удалить последнего организатора."""
     require_organizer_organization(request, organization_id)
     organizations_operations.remove_organization_member(organization_id, member_id)
-    return 204, None
+    return Status(204, None)
 
 
 @router.patch(
@@ -125,4 +125,4 @@ def organization_delete(request: HttpRequest, organization_id: int):
     """Удаляет организацию, если нет защищённых ссылок на нее"""
     require_organizer_organization(request, organization_id)
     organizations_operations.delete_organization(organization_id)
-    return 204, None
+    return Status(204, None)

@@ -1,5 +1,5 @@
 from django.http import HttpRequest
-from ninja import Router
+from ninja import Router, Status
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -73,7 +73,7 @@ def create_team(request: HttpRequest, payload: CaptainTeamCreateIn):
     """Создаёт команду, привязанную к текущему пользователю как к капитану."""
     captain_id = request_user_id(request)
     team = teams_operations.create_captain_team(captain_id, payload.model_dump())
-    return 201, team
+    return Status(201, team)
 
 
 @captain_router.post(

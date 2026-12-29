@@ -2,7 +2,7 @@ from datetime import date as date_type
 
 from django.http import HttpRequest
 from django.utils import timezone as django_timezone
-from ninja import Query, Router
+from ninja import Query, Router, Status
 from ninja.errors import HttpError
 
 from apps.common.api_errors import api_response
@@ -126,7 +126,7 @@ def post_match_events_batch(request: HttpRequest, match_id: int, payload: MatchE
         [event.model_dump() for event in payload.events],
         payload.lease_token,
     )
-    return (201 if created else 200, result)
+    return Status(201 if created else 200, result)
 
 
 @judge_router.post(
