@@ -1,12 +1,48 @@
 import logging
 from typing import Any
 
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import Http404, HttpRequest, HttpResponse
 from ninja import Schema
 from ninja.errors import AuthenticationError, HttpError, ValidationError
 
-from apps.common.errors import DomainError, error_code_for_status
+from apps.common.errors import (
+    BadRequestError,
+    ConflictError,
+    DomainError,
+    DomainValidationError,
+    ForbiddenError,
+    NotFoundError,
+    ResourceLockedError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+)
+
+DOMAIN_HTTP_STATUS = {
+    BadRequestError: 400,
+    UnauthorizedError: 401,
+    ForbiddenError: 403,
+    NotFoundError: 404,
+    ConflictError: 409,
+    DomainValidationError: 422,
+    ResourceLockedError: 423,
+    ServiceUnavailableError: 503,
+}
+STATUS_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    409: "conflict",
+    422: "validation_error",
+    423: "resource_locked",
+    500: "internal_error",
+    503: "service_unavailable",
+}
+
+
+def error_code_for_status(status_code: int) -> str:
+    return STATUS_CODES.get(status_code, "http_error")
+
 
 logger = logging.getLogger(__name__)
 
@@ -27,44 +63,23 @@ class ErrorOut(Schema):
     problems: list[ErrorProblem] | None = None
 
 
-def django_validation_problems(
-    error: DjangoValidationError, location: tuple[str | int, ...] = ("body",)
-) -> list[dict]:
-    """Приводит результаты валидации модели Django к стандартному формату ошибок ErrorOut."""
-    if hasattr(error, "error_dict"):
-        field_errors = error.error_dict.items()
-    else:
-        field_errors = ((None, error.error_list),)
-    problems = []
-    for field, errors in field_errors:
-        for item in errors:
-            for message in item.messages:
-                problems.append(
-                    {
-                        "location": [*location, *([field] if field else [])],
-                        "message": message,
-                        "code": item.code or "invalid",
-                    }
-                )
-    return problems
-
-
 def handle_domain_error(request: HttpRequest, error: DomainError, *, api: Any) -> HttpResponse:
     """Преобразует ожидаемую ошибку бизнес-операции в единый ErrorOut."""
-    problems = error.problems
-    if problems is None and error.validation_error is not None:
-        problems = django_validation_problems(
-            error.validation_error,
-            error.validation_location,
-        )
     return api.create_response(
         request,
         {
             "code": error.code,
             "message": str(error),
-            "problems": problems,
+            "problems": error.problems,
         },
-        status=error.status_code,
+        status=next(
+            (
+                status
+                for error_type, status in DOMAIN_HTTP_STATUS.items()
+                if isinstance(error, error_type)
+            ),
+            409,
+        ),
     )
 
 

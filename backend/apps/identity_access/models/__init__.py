@@ -1,5 +1,3 @@
-from .admin_user import AdminUser
-from .token_session import TokenSession
-from .user import User
+from apps.identity_access.infrastructure.db.models import AdminUser, TokenSession, User
 
 __all__ = ["AdminUser", "TokenSession", "User"]

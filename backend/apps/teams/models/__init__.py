@@ -1,5 +1,3 @@
-from .entries import EntryPlayer, TournamentEntry
-from .player import Player
-from .team import Team
+from apps.teams.infrastructure.db.models import Player, Team
 
-__all__ = ["EntryPlayer", "Player", "Team", "TournamentEntry"]
+__all__ = ["Player", "Team"]

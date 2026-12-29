@@ -14,6 +14,43 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    container_name: redis-cache
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  silo:
+    image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    container_name: silo-storage
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
+  silo-init:
+    image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    depends_on:
+      - silo
+    entrypoint: ["/bin/sh"]
+    command:
+      - -ec
+      - >-
+        until mcli alias set local http://silo:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"; do sleep 2; done;
+        mcli mb --ignore-existing local/"$${MINIO_BUCKET}"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+
   backend:
     container_name: backend-main-app
     image: ${IMAGE_BACKEND}
@@ -28,6 +65,10 @@ services:
       - "8000:8000"
     depends_on:
       postgres:
+        condition: service_healthy
+      silo-init:
+        condition: service_completed_successfully
+      redis:
         condition: service_healthy
 
   frontend:
@@ -50,3 +91,4 @@ services:
 volumes:
   postgres_data:
   frontend_node_modules:
+  minio_data:
